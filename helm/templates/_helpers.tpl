@@ -87,7 +87,7 @@ mail with the forwarder's domain), else the one both relays share.
 
 {{/*
 The SRS domain: postsrsd.domain, else mail.domain. It must equal
-dkim-milter-fwd's signDomain, which lives in the other chart.
+arc-milter's sealDomain, which lives in the other chart.
 */}}
 {{- define "yarilo-postfix.srsDomain" -}}
 {{- .Values.postsrsd.domain | default .Values.mail.domain -}}
