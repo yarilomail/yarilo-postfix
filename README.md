@@ -35,7 +35,7 @@ FWD (with relay-fwd-out)
                      ├── local domain ──► yarilo-lmtp :24 (no signature, no SRS)
                      └── other ──► relay-fwd-out :587 (SASL, TLS from the internal CA)
                                      │  milter
-                                     ├──────────► dkim-milter-fwd :8891 (signHopsBefore 1)
+                                     ├──────────► dkim-milter-fwd :8891 (yarilo's own mail only), arc-milter :8893 (redirects only)
                                      │  sender_canonical_maps
                                      ├──────────► local domains: kept; others: postsrsd :10003
                                      └──────────► external MX
@@ -158,7 +158,7 @@ helm upgrade --install yarilo-relay helm/ \
 | `mta.enabled` | `false` | Enable MTA deployment |
 | `fwd.enabled` | `false` | Enable FWD deployment |
 | `postsrsd.enabled` | `false` | Enable postsrsd deployment; relay-mx then accepts the SRS domain, reverses its addresses and refuses at RCPT one postsrsd does not reverse |
-| `postsrsd.domain` | `mail.domain` | SRS domain. With relay-fwd-out it must equal dkim-milter-fwd's `signDomain` (the other chart), and its MX must point at relay-mx |
+| `postsrsd.domain` | `mail.domain` | SRS domain. With relay-fwd-out it must equal arc-milter's `sealDomain` (the other chart), and its MX must point at relay-mx |
 | `fwdOut.enabled` | `false` | Deploy relay-fwd-out; needs `fwd.enabled`, `fwd.tls.secretName`, `fwdOut.saslUser`, `fwdOut.saslSecretName` and `fwdOut.tls.secretName`. `fwd.dkimMilter.addr` beside it refuses to render |
 | `fwdOut.saslUser`, `fwdOut.saslSecretName` | --- | relay-fwd's login on relay-fwd-out; the Secret's `password` key is read by both relays |
 | `fwdOut.dkimMilter.addr` | --- | relay-fwd-out's signer, e.g. `dkim-milter-fwd:8891`; with `opendkim.enabled` it refuses to render |

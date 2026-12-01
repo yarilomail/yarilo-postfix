@@ -147,7 +147,7 @@ fwdOut:
 
 postsrsd:
   enabled: true
-  # dkim-milter-fwd's signDomain (values-sandbox-fwd.yaml in dkim-milter).
+  # arc-milter's sealDomain (helm_values/values-sandbox.yaml in arc-milter).
   domain: fwd.d00001.test
   secretName: postsrsd-secret
   debug: true

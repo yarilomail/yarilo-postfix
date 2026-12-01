@@ -144,7 +144,7 @@ fwdOut:
   saslUser: ""
   # Secret with key password, read by both relays.
   saslSecretName: ""
-  # dkim-milter-fwd as host:port (signHopsBefore 1 there).
+  # dkim-milter-fwd as host:port: it signs yarilo's own mail, never a redirect.
   dkimMilter:
     addr: ""
   # arc-milter as host:port, after the DKIM signer; empty: no ARC seal. Its
@@ -171,7 +171,7 @@ fwdOut:
 postsrsd:
   enabled: false
   # The SRS domain, empty takes mail.domain. With relay-fwd-out it must equal
-  # dkim-milter-fwd's signDomain, and its MX must be relay-mx, which turns
+  # arc-milter's sealDomain, and its MX must be relay-mx, which turns
   # bounces to it back.
   domain: ""
   secretName: ""
