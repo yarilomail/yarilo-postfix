@@ -1,0 +1,29 @@
+{{- if and .Values.fwdOut.enabled .Values.fwdOut.srsMilter.domain }}
+{{- $svc := .Values.fwdOut.srsMilter.service }}
+# The SRS domain's MX: 25 on relay-fwd-out, on an address of its own.
+apiVersion: v1
+kind: Service
+metadata:
+  name: relay-fwd-out-srs
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: relay-fwd-out
+  {{- with $svc.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $svc.type }}
+  {{- with $svc.loadBalancerIP }}
+  loadBalancerIP: {{ . }}
+  {{- end }}
+  {{- if eq $svc.type "LoadBalancer" }}
+  externalTrafficPolicy: {{ $svc.externalTrafficPolicy }}
+  {{- end }}
+  selector:
+    app: relay-fwd-out
+  ports:
+    - name: smtp
+      port: 25
+      targetPort: smtp
+{{- end }}

@@ -4,7 +4,6 @@ set -eu
 
 RSPAMD_ADDR="${RSPAMD_ADDR:-localhost:11332}"
 DKIM_MILTER_ADDR="${DKIM_MILTER_ADDR:-}"
-SRS_MILTER_ADDR="${SRS_MILTER_ADDR:-}"
 LMTP_ADDR="${LMTP_ADDR:-}"
 SASL_USER="${SASL_USER:-}"
 SASL_PASSWORD="${SASL_PASSWORD:-}"
@@ -28,8 +27,8 @@ if [ -n "${FWD_OUT_ADDR}" ]; then
         || { echo "FATAL: FWD_OUT_ADDR needs FWD_OUT_SASL_USER and FWD_OUT_SASL_PASSWORD" >&2; exit 1; }
     [ -f /run/postfix/tls/ca.crt ] \
         || { echo "FATAL: FWD_OUT_ADDR needs the issuer's ca.crt in the TLS secret" >&2; exit 1; }
-    [ -z "${DKIM_MILTER_ADDR}" ] && [ -z "${SRS_MILTER_ADDR}" ] \
-        || { echo "FATAL: with FWD_OUT_ADDR relay-fwd neither signs nor rewrites" >&2; exit 1; }
+    [ -z "${DKIM_MILTER_ADDR}" ] \
+        || { echo "FATAL: with FWD_OUT_ADDR relay-fwd does not sign" >&2; exit 1; }
     _out_host="${FWD_OUT_ADDR%:*}"
     postconf -e "relayhost = [${_out_host}]:${FWD_OUT_ADDR##*:}"
     printf '[%s]:%s %s:%s\n' "${_out_host}" "${FWD_OUT_ADDR##*:}" "${FWD_OUT_SASL_USER}@${MAIL_DOMAIN}" "${FWD_OUT_SASL_PASSWORD}" \
@@ -48,13 +47,8 @@ postconf -e "smtpd_relay_restrictions = permit_mynetworks reject_unauth_destinat
 postconf -e "smtpd_recipient_restrictions = permit_mynetworks, reject_unauth_destination"
 
 _milters="inet:${RSPAMD_ADDR}"
-# srs-milter and the signer default to tempfail: with either down mail waits
-# in the queue instead of leaving unsigned or with a sender that fails SPF;
-# rspamd keeps milter_default_action (accept). srs-milter changes the
-# envelope sender only, which the signature does not cover.
-if [ -n "${SRS_MILTER_ADDR}" ]; then
-    _milters="${_milters}, { inet:${SRS_MILTER_ADDR}, default_action=tempfail }"
-fi
+# The signer alone defaults to tempfail: with it down mail waits in the queue
+# instead of leaving unsigned; rspamd keeps milter_default_action (accept).
 if [ -n "${DKIM_MILTER_ADDR}" ]; then
     _milters="${_milters}, { inet:${DKIM_MILTER_ADDR}, default_action=tempfail }"
 fi

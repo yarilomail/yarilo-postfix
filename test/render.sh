@@ -52,23 +52,24 @@ refuses "fwd.dkimMilter.addr with opendkim" "fwd.dkimMilter.addr and opendkim.en
 
 out=(--set fwdOut.enabled=true --set fwdOut.saslUser=fwd_out --set fwdOut.saslSecretName=s
   --set fwdOut.tls.secretName=out-tls --set fwd.tls.secretName=fwd-tls --set fwdOut.srsMilter.addr=srs-milter-fwd:8894
+  --set fwdOut.srsMilter.domain=fwd.example.org
   --set dkimMilter.addr=dkim-milter:8891 --set fwdOut.dkimMilter.addr=dkim-milter-fwd:8891)
 want "fwd-out: relay-fwd-out signs" "$(signer relay-fwd-out "${out[@]}")" dkim-milter-fwd:8891
 want "fwd-out: relay-fwd does not sign" "$(signer relay-fwd "${out[@]}")" none
 want "fwd-out: relay-fwd does not rewrite" "$(envvar relay-fwd SRS_MILTER_ADDR "${out[@]}")" none
 want "fwd-out: relay-fwd hands over" "$(envvar relay-fwd FWD_OUT_ADDR "${out[@]}")" relay-fwd-out.default.svc.cluster.local:587
 want "fwd-out: relay-fwd-out rewrites" "$(envvar relay-fwd-out SRS_MILTER_ADDR "${out[@]}")" srs-milter-fwd:8894
-want "no srs-milter: relay-fwd-out leaves the sender" "$(envvar relay-fwd-out SRS_MILTER_ADDR "${out[@]}" --set fwdOut.srsMilter.addr=)" none
+want "fwd-out: relay-fwd-out knows the SRS domain" "$(envvar relay-fwd-out SRS_DOMAIN "${out[@]}")" fwd.example.org
+want "no srs-milter: relay-fwd-out leaves the sender" "$(envvar relay-fwd-out SRS_MILTER_ADDR "${out[@]}" --set fwdOut.srsMilter.addr= --set fwdOut.srsMilter.domain=)" none
+refuses "srs-milter without the SRS domain" "fwdOut.srsMilter.addr and fwdOut.srsMilter.domain go together" "${out[@]}" --set fwdOut.srsMilter.domain=
+refuses "SRS domain without srs-milter" "fwdOut.srsMilter.addr and fwdOut.srsMilter.domain go together" "${out[@]}" --set fwdOut.srsMilter.addr=
 want "fwd-out: relay-mta keeps its signer" "$(signer relay-mta "${out[@]}")" dkim-milter:8891
-mxsrs=(--set mx.enabled=true --set mx.srsMilter.addr=srs-milter-mx:8894 --set mx.srsMilter.domain=fwd.example.org)
-want "srs-milter: relay-mx accepts the SRS domain" "$(envvar relay-mx SRS_DOMAIN "${mxsrs[@]}")" fwd.example.org
-want "srs-milter: relay-mx checks recipients with it" "$(envvar relay-mx SRS_MILTER_ADDR "${mxsrs[@]}")" srs-milter-mx:8894
-want "no srs-milter: relay-mx does not accept an SRS domain" "$(envvar relay-mx SRS_DOMAIN --set mx.enabled=true --set mx.srsMilter.domain=fwd.example.org)" none
-refuses "relay-mx srs-milter without its domain" "mx.srsMilter.domain is required" --set mx.enabled=true --set mx.srsMilter.addr=srs-milter-mx:8894
-want "no fwd-out: relay-fwd rewrites itself" "$(envvar relay-fwd SRS_MILTER_ADDR --set fwd.srsMilter.addr=srs-milter-fwd:8894)" srs-milter-fwd:8894
-want "no fwd-out, no srs-milter: relay-fwd leaves the sender" "$(envvar relay-fwd SRS_MILTER_ADDR)" none
-refuses "fwd.srsMilter.addr with fwdOut" "relay-fwd-out rewrites, set fwdOut.srsMilter.addr" \
-  "${out[@]}" --set fwd.srsMilter.addr=srs-milter-fwd:8894
+want "SRS on relay-fwd-out alone: relay-mx" "$(helm template t helm/ "${base[@]}" "${out[@]}" --set mx.enabled=true | grep -c 'SRS_')" 2
+# The SRS domain's MX: its own Service on 25, on the address given.
+srs_svc() { helm template t helm/ "${base[@]}" "${out[@]}" "$@" | awk '/^kind: Service/ {k=1} /^---/ {k=0; s=0} k && /^  name: relay-fwd-out-srs$/ {s=1} s && /(type|loadBalancerIP|externalTrafficPolicy|port):/ {gsub(/^ +/, ""); printf "%s ", $0}'; }
+want "SRS MX Service" "$(srs_svc --set fwdOut.srsMilter.service.loadBalancerIP=192.0.2.25)" \
+  "type: LoadBalancer loadBalancerIP: 192.0.2.25 externalTrafficPolicy: Local port: 25 "
+want "no SRS domain: no 25 Service" "$(srs_svc --set fwdOut.srsMilter.addr= --set fwdOut.srsMilter.domain=)" ""
 refuses "fwd.dkimMilter.addr with fwdOut" "relay-fwd-out signs, set fwdOut.dkimMilter.addr" \
   "${out[@]}" --set fwd.dkimMilter.addr=dkim-milter-fwd:8891
 refuses "fwdOut without its login" "fwdOut.enabled needs fwdOut.saslUser and fwdOut.saslSecretName" \
@@ -102,7 +103,8 @@ want "netpol: relay-mx fronted ports from their peers" "$(policy relay-mx "${np[
 refuses "netpol: fronted port with no peer" "mx.clientAddress.from is empty" "${np[@]}" --set mx.clientAddress.xclientPort=10024
 want "netpol: relay-mta 587 only" "$(policy relay-mta "${np[@]}")" "ports=587 from=c: backend"
 want "netpol: relay-fwd 587 only" "$(policy relay-fwd "${np[@]}")" "ports=587 from=c: backend"
-want "netpol: relay-fwd-out 587 from relay-fwd" "$(policy relay-fwd-out "${np[@]}" "${out[@]}")" "ports=587 from=app: relay-fwd"
+want "netpol: relay-fwd-out 587 from relay-fwd, 25 from anywhere" "$(policy relay-fwd-out "${np[@]}" "${out[@]}")" "ports=587 from=app: relay-fwd ports=25 from=any"
+want "netpol: relay-fwd-out without SRS, 587 alone" "$(policy relay-fwd-out "${np[@]}" "${out[@]}" --set fwdOut.srsMilter.addr= --set fwdOut.srsMilter.domain=)" "ports=587 from=app: relay-fwd"
 refuses "netpol: relay-mta with no peer" "networkPolicy.submissionFrom is empty" "${np[@]}" --set-json 'networkPolicy.submissionFrom=[]'
 refuses "netpol: empty podSelector" "every peer needs a non-empty podSelector" "${np[@]}" \
   --set-json 'networkPolicy.forwardFrom=[{"namespaceSelector":{"matchLabels":{"n":"y"}},"podSelector":{}}]'
@@ -138,13 +140,14 @@ fwdout_milters() {
     sed -n '/^_milters=""/,/^postconf -e "smtpd_milters/p' docker/postfix/scripts/configure-fwd-out.sh > "$tmp/m.sh"
     DKIM_MILTER_ADDR="$1" ARC_MILTER_ADDR="$2" SRS_MILTER_ADDR="${3:-}"; . "$tmp/m.sh" )
 }
-# mx_srs <SRS_DOMAIN> <SRS_MILTER_ADDR>: relay_domains and smtpd_milters
-# relay-mx sets, or the FATAL line.
-mx_srs() {
-  ( postconf() { case "$2" in relay_domains\ =*|smtpd_milters\ =*) printf '%s|' "$2" ;; esac; }
-    RSPAMD_ADDR=relay-rspamd:11332 SRS_DOMAIN="$1" SRS_MILTER_ADDR="$2"
-    sed -n '/^if \[ -n "${SRS_DOMAIN}" \] ||/,/^fi$/p; /^_milters=/,/^postconf -e "smtpd_milters/p' docker/postfix/scripts/configure-mx.sh > "$tmp/mx.sh"
-    . "$tmp/mx.sh" 2>&1 )
+# fwdout_srs <SRS_DOMAIN> <SRS_MILTER_ADDR>: relay_domains and the 25 listener
+# relay-fwd-out writes, or the FATAL line.
+fwdout_srs() {
+  ( postconf() { case "$2" in relay_domains\ =*) printf '%s|' "$2" ;; esac; }
+    SRS_DOMAIN="$1" SRS_MILTER_ADDR="$2"; : > "$tmp/master.cf"
+    sed -n '/^if \[ -n "${SRS_DOMAIN}" \] ||/,/^fi$/p; /^if \[ -n "${SRS_DOMAIN}" \]; then/,/^fi$/p' docker/postfix/scripts/configure-fwd-out.sh \
+      | sed "s|/etc/postfix/master.cf|$tmp/master.cf|" > "$tmp/srs.sh"
+    . "$tmp/srs.sh" 2>&1; tr -s ' \n' ' ' < "$tmp/master.cf" )
 }
 want "milters: signer then sealer" "$(fwdout_milters dkim-milter-fwd:8891 arc-milter:8893)" \
   "{ inet:dkim-milter-fwd:8891, default_action=tempfail }, { inet:arc-milter:8893, default_action=tempfail }"
@@ -153,11 +156,15 @@ want "milters: sealer alone" "$(fwdout_milters "" arc-milter:8893)" "{ inet:arc-
 want "milters: SRS, signer, sealer" "$(fwdout_milters dkim-milter-fwd:8891 arc-milter:8893 srs-milter-fwd:8894)" \
   "{ inet:srs-milter-fwd:8894, default_action=tempfail }, { inet:dkim-milter-fwd:8891, default_action=tempfail }, { inet:arc-milter:8893, default_action=tempfail }"
 want "milters: SRS alone" "$(fwdout_milters "" "" srs-milter-fwd:8894)" "{ inet:srs-milter-fwd:8894, default_action=tempfail }"
-want "relay-mx: SRS domain, srs-milter before rspamd" "$(mx_srs fwd.example.org srs-milter-mx:8894)" \
-  "relay_domains = fwd.example.org|smtpd_milters = { inet:srs-milter-mx:8894, default_action=tempfail }, inet:relay-rspamd:11332|"
-want "relay-mx: no SRS" "$(mx_srs "" "")" "smtpd_milters = inet:relay-rspamd:11332|"
-want "relay-mx: SRS domain without the milter" "$(mx_srs fwd.example.org "")" "FATAL: SRS_DOMAIN and SRS_MILTER_ADDR go together"
-want "relay-mx: the milter without the domain" "$(mx_srs "" srs-milter-mx:8894)" "FATAL: SRS_DOMAIN and SRS_MILTER_ADDR go together"
+srs25=$(fwdout_srs fwd.example.org srs-milter-fwd:8894)
+want "SRS: relay domain" "${srs25%%|*}" "relay_domains = fwd.example.org"
+want "SRS: 25 listens" "$(echo "$srs25" | grep -c 'smtp inet n - n - - smtpd')" 1
+want "SRS: 25 has no login" "$(echo "$srs25" | grep -c 'smtpd_sasl_auth_enable=no')" 1
+want "SRS: 25 relays only its domain, no mynetworks" "$(echo "$srs25" | grep -o 'smtpd_relay_restrictions=[^ ]*')" "smtpd_relay_restrictions=reject_unauth_destination"
+want "SRS: 25 runs srs-milter alone" "$(echo "$srs25" | grep -o 'smtpd_milters=[^ ]*')" "smtpd_milters={inet:srs-milter-fwd:8894,default_action=tempfail}"
+want "no SRS: no 25" "$(fwdout_srs "" "")" ""
+want "SRS domain without the milter" "$(fwdout_srs fwd.example.org "")" "FATAL: SRS_DOMAIN and SRS_MILTER_ADDR go together"
+want "the milter without the domain" "$(fwdout_srs "" srs-milter-fwd:8894)" "FATAL: SRS_DOMAIN and SRS_MILTER_ADDR go together"
 
 # relay-mta drops an Authentication-Results in the MX's name; relay-fwd keeps
 # the MX's, which arc-milter copies. Postfix regexp tables are ERE, matched

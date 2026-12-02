@@ -35,11 +35,14 @@ FWD (with relay-fwd-out)
                      ├── local domain ──► yarilo-lmtp :24 (no signature, no SRS)
                      └── other ──► relay-fwd-out :587 (SASL, TLS from the internal CA)
                                      │  milter, in this order
-                                     ├──────────► srs-milter-fwd :8894 (envelope sender: local domains kept, others SRS)
+                                     ├──────────► srs-milter :8894 (envelope sender: local domains kept, others SRS)
                                      ├──────────► dkim-milter-fwd :8891 (yarilo's own mail only), arc-milter :8893 (redirects only)
                                      └──────────► external MX
 
-  Bounce to SRS0=...@<SRS domain> ──► relay-mx :25 ──► srs-milter-mx :8894 (reverse) ──► original sender
+  Bounce to SRS0=...@<SRS domain> ──► relay-fwd-out :25 (the SRS domain's MX, its own address)
+                                        │  milter
+                                        ├──────────► srs-milter :8894 (refused at RCPT unless it turns back)
+                                        └──────────► original sender
 ```
 
 ## Components
@@ -49,7 +52,7 @@ FWD (with relay-fwd-out)
 | `relay-mx` | 25 | Inbound MX — spam/RBL scan, LMTP delivery to yarilo |
 | `relay-mta` | 587 | Submission — SASL auth via yarilo-sasl-login, DKIM sign |
 | `relay-fwd` | 587 | Sieve sender's entry: rspamd, local domains by LMTP; with `fwdOut.enabled` the rest to relay-fwd-out, otherwise it signs and rewrites itself |
-| `relay-fwd-out` | 587 | Forwarded mail out: SRS for senders outside the local domains (srs-milter), DKIM sign (dkim-milter-fwd), ARC seal (arc-milter), rate limit; relay-fwd is its only client |
+| `relay-fwd-out` | 587, 25 | Forwarded mail out: SRS for senders outside the local domains (srs-milter), DKIM sign (dkim-milter-fwd), ARC seal (arc-milter), rate limit; relay-fwd is its only client on 587. With an SRS domain, that domain's MX on 25, on an address of its own |
 | `relay-rspamd-mx` | 11332/11334 | rspamd instance for MX |
 | `relay-rspamd-mta` | 11332/11334 | rspamd instance for MTA |
 | `relay-rspamd-fwd` | 11332/11334 | rspamd instance for FWD |
@@ -88,7 +91,6 @@ docker run -e RELAY_TYPE=fwd-out ghcr.io/yarilomail/yarilo-postfix:latest
 | `LMTP_PORT` | `24` | yarilo-lmtp port |
 | `RSPAMD_ADDR` | `localhost:11332` | rspamd milter address |
 | `RBL_RESTRICTIONS` | — | Extra `smtpd_recipient_restrictions` entries |
-| `SRS_DOMAIN`, `SRS_MILTER_ADDR` | — | together or not at all: the SRS domain becomes a relay domain, and srs-milter in reverse mode, first and with `default_action=tempfail`, decides each recipient in it |
 
 ### MTA
 
@@ -108,7 +110,6 @@ docker run -e RELAY_TYPE=fwd-out ghcr.io/yarilomail/yarilo-postfix:latest
 | Variable | Default | Description |
 |:---|:---|:---|
 | `RSPAMD_ADDR` | `localhost:11332` | rspamd milter address |
-| `SRS_MILTER_ADDR` | — | srs-milter in forward mode, after rspamd and before the signer, `default_action=tempfail`. Must be empty with `FWD_OUT_ADDR` |
 | `DKIM_MILTER_ADDR` | — | DKIM signer; must be empty with `FWD_OUT_ADDR` |
 | `LMTP_ADDR` | — | `host:port` of yarilo's LMTP; if set, local domains are delivered there |
 | `SASL_USER`, `SASL_PASSWORD` | — | the Sieve sender's login on 587 |
@@ -121,7 +122,7 @@ docker run -e RELAY_TYPE=fwd-out ghcr.io/yarilomail/yarilo-postfix:latest
 |:---|:---|:---|
 | `SASL_USER`, `SASL_PASSWORD` | required | the one account allowed in on 587 (relay-fwd's) |
 | `DKIM_MILTER_ADDR` | — | DKIM signer (dkim-milter-fwd), `default_action=tempfail` |
-| `SRS_MILTER_ADDR` | — | srs-milter in forward mode, first in the milter list, `default_action=tempfail`; it keeps the address of a sender in an active local domain |
+| `SRS_MILTER_ADDR`, `SRS_DOMAIN` | — | together or not at all: srs-milter first in the milter list on 587, and on 25 a listener for the SRS domain alone with srs-milter as its only milter; both `default_action=tempfail` |
 | `ARC_MILTER_ADDR` | — | ARC sealer (arc-milter), after the DKIM signer, `default_action=tempfail` |
 | `RATE_LIMIT` | `0` | messages per minute from relay-fwd, all mailboxes together; 0 is off |
 
@@ -157,10 +158,8 @@ helm upgrade --install yarilo-relay helm/ \
 | `mx.enabled` | `false` | Enable MX deployment |
 | `mta.enabled` | `false` | Enable MTA deployment |
 | `fwd.enabled` | `false` | Enable FWD deployment |
-| `mx.srsMilter.addr` | --- | srs-milter in reverse mode ([yarilomail/srs-milter](https://github.com/yarilomail/srs-milter)), e.g. `srs-milter-mx:8894`; relay-mx then accepts the SRS domain and the milter refuses at RCPT what it does not turn back |
-| `mx.srsMilter.domain` | --- | the SRS domain, required with `mx.srsMilter.addr`: srs-milter's `srs.domain`, equal to arc-milter's `sealDomain`, with its MX at relay-mx |
-| `fwdOut.srsMilter.addr` | --- | relay-fwd-out's srs-milter in forward mode, e.g. `srs-milter-fwd:8894`, first in its milter list |
-| `fwd.srsMilter.addr` | --- | relay-fwd's srs-milter in forward mode, without relay-fwd-out only; beside `fwdOut.enabled` it refuses to render |
+| `fwdOut.srsMilter.addr`, `fwdOut.srsMilter.domain` | --- | srs-milter ([yarilomail/srs-milter](https://github.com/yarilomail/srs-milter), mode `both`), e.g. `srs-milter-fwd:8894`, and the SRS domain (arc-milter's `sealDomain`); together or not at all |
+| `fwdOut.srsMilter.service.*` | `LoadBalancer`, `externalTrafficPolicy: Local` | Service `relay-fwd-out-srs` for 25, the SRS domain's MX; `loadBalancerIP` is the address its MX record names |
 | `fwdOut.enabled` | `false` | Deploy relay-fwd-out; needs `fwd.enabled`, `fwd.tls.secretName`, `fwdOut.saslUser`, `fwdOut.saslSecretName` and `fwdOut.tls.secretName`. `fwd.dkimMilter.addr` beside it refuses to render |
 | `fwdOut.saslUser`, `fwdOut.saslSecretName` | --- | relay-fwd's login on relay-fwd-out; the Secret's `password` key is read by both relays |
 | `fwdOut.dkimMilter.addr` | --- | relay-fwd-out's signer, e.g. `dkim-milter-fwd:8891`; with `opendkim.enabled` it refuses to render |
@@ -261,7 +260,7 @@ Forwarded mail leaves relay-fwd-out with the sender rewritten to `fwd.example.co
 |:---|:---|:---|
 | `fwd.example.com` | TXT | `v=spf1 ip4:<relay-fwd-out egress IP> -all` |
 | `<selector>._domainkey.fwd.example.com` | TXT | `v=DKIM1; k=rsa; p=<public key>` of dkim-milter-fwd's key (`d=fwd.example.com`) |
-| `fwd.example.com` | MX | relay-mx, which turns bounces to `SRS0=...@fwd.example.com` back to the sender |
+| `fwd.example.com` | MX | a name for relay-fwd-out's own address (`fwdOut.srsMilter.service`), which turns bounces to `SRS0=...@fwd.example.com` back to the sender |
 | `<relay-fwd-out egress IP>` | PTR | a name that resolves back to that IP |
 
 ### Headers on inbound mail
@@ -277,10 +276,13 @@ rspamd removes a forged `Authentication-Results` only from mail it adds its own 
 
 ### SRS
 
-srs-milter ([yarilomail/srs-milter](https://github.com/yarilomail/srs-milter)) runs as two releases of its own chart with the same secret: one in forward mode for relay-fwd-out, one in reverse mode for relay-mx.
+SRS lives on relay-fwd-out alone, the one relay that sees exactly the mail it is for: forwards leaving for other domains, and bounces coming back to them. relay-fwd (which also delivers internal redirects) and relay-mx (all inbound mail) never run it. Without relay-fwd-out, forwards leave unrewritten.
 
-- **Forward**, on relay-fwd-out (`fwdOut.srsMilter.addr`): the envelope sender of a forward in an active domain of the `domain` table keeps its address, since the relay already passes SPF for it; any other is rewritten into the SRS domain. The milter is first in the list: it changes the envelope only, which neither the DKIM signature nor the ARC seal covers, and a forward it cannot decide is tempfailed before anything is signed.
-- **Reverse**, on relay-mx (`mx.srsMilter.addr`, `mx.srsMilter.domain`): the SRS domain is a relay domain with no recipient map, so Postfix itself accepts any address in it, and srs-milter decides each one at RCPT. It refuses a forged, malformed or expired address, and one over its reply limit, and turns the rest back into the original sender at the end of the message. It runs before rspamd with `default_action=tempfail`, so the SRS domain is never accepted unchecked. That action is the milter's, not the domain's: while srs-milter does not answer, relay-mx tempfails **all** inbound mail, the hosted domains' included, and senders retry. Run the reverse release in more than one replica (with a shared reply store, `redis`). A reply store that does not answer tempfails only the recipients in the SRS domain. The domain without the milter, or the milter without the domain, stops relay-mx at start.
+One release of srs-milter ([yarilomail/srs-milter](https://github.com/yarilomail/srs-milter)) in mode `both`, set with `fwdOut.srsMilter.addr` and `fwdOut.srsMilter.domain`:
+
+- **Forward**, on 587: the envelope sender of a forward in an active domain of the `domain` table keeps its address, since the relay already passes SPF for it; any other is rewritten into the SRS domain. srs-milter is first in the list: it changes the envelope only, which neither the DKIM signature nor the ARC seal covers, and a forward it cannot decide is tempfailed before anything is signed.
+- **Reverse**, on 25: relay-fwd-out is the SRS domain's MX, on an address of its own (Service `relay-fwd-out-srs`). That listener takes the SRS domain alone (`relay_domains`, `reject_unauth_destination`, no `permit_mynetworks`, no login) and runs srs-milter alone, which refuses at RCPT every address it does not turn back (not SRS, forged, malformed, expired, over its reply limit) and replaces the rest with the original sender at the end of the message.
+- `default_action=tempfail` on both: while srs-milter does not answer, forwards and mail to the SRS domain wait; nothing else passes through it. The domain without the milter, or the milter without the domain, refuses to render and stops relay-fwd-out at start.
 
 ### MySQL secret
 

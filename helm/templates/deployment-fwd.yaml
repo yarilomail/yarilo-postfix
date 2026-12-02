@@ -56,10 +56,6 @@ spec:
             - name: DKIM_MILTER_ADDR
               value: {{ . | quote }}
             {{- end }}
-            {{- with .Values.fwd.srsMilter.addr }}
-            - name: SRS_MILTER_ADDR
-              value: {{ . | quote }}
-            {{- end }}
             {{- end }}
             {{- if .Values.fwd.lmtpAddr }}
             - name: LMTP_ADDR

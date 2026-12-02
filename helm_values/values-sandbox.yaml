@@ -55,12 +55,6 @@ dkimMilter:
 mx:
   enabled: true
   rblRestrictions: ""
-  # Bounces to fwd.d00001.test: srs-milter's release in reverse mode
-  # (helm_values/values-sandbox-mx.yaml in srs-milter), the domain the same
-  # as arc-milter's sealDomain.
-  srsMilter:
-    addr: "srs-milter-mx:8894"
-    domain: fwd.d00001.test
   # Both listeners, because the smoketest reads both ways a fronted address can
   # arrive; 25 stays the plain MX.
   clientAddress:
@@ -133,10 +127,14 @@ fwdOut:
   saslSecretName: "fwd-out-sasl-secret"
   dkimMilter:
     addr: "dkim-milter-fwd:8891"
-  # srs-milter's release in forward mode (helm_values/values-sandbox-fwd.yaml
-  # in srs-milter).
+  # srs-milter in both directions (helm_values/values-sandbox.yaml in
+  # srs-milter); relay-fwd-out is fwd.d00001.test's MX on 10.50.80.31:25, the
+  # pool's address no other Service holds.
   srsMilter:
     addr: "srs-milter-fwd:8894"
+    domain: fwd.d00001.test
+    service:
+      loadBalancerIP: 10.50.80.31
   # After the signer. Until the arc key row for fwd.d00001.test exists, it
   # passes mail on unsealed (arc_messages_total{result="no_key"}).
   arcMilter:

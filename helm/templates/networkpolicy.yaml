@@ -89,7 +89,7 @@ spec:
       app: relay-fwd-out
   policyTypes: [Ingress]
   ingress:
-    # relay-fwd is its only client.
+    # relay-fwd is its only client on 587.
     - from:
         - podSelector:
             matchLabels:
@@ -97,5 +97,11 @@ spec:
       ports:
         - port: 587
           protocol: TCP
+    {{- if .Values.fwdOut.srsMilter.domain }}
+    # The SRS domain's MX: bounces from anywhere.
+    - ports:
+        - port: 25
+          protocol: TCP
+    {{- end }}
 {{- end }}
 {{- end }}

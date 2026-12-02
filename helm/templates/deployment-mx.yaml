@@ -50,12 +50,6 @@ spec:
               value: {{ .Values.yarilo.lmtpPort | quote }}
             - name: RSPAMD_ADDR
               value: "relay-rspamd:11332"
-            {{- with .Values.mx.srsMilter.addr }}
-            - name: SRS_DOMAIN
-              value: {{ required "mx.srsMilter.domain is required with mx.srsMilter.addr" $.Values.mx.srsMilter.domain | quote }}
-            - name: SRS_MILTER_ADDR
-              value: {{ . | quote }}
-            {{- end }}
             {{- if .Values.mx.rblRestrictions }}
             - name: RBL_RESTRICTIONS
               value: {{ .Values.mx.rblRestrictions | quote }}
