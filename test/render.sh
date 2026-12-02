@@ -44,11 +44,6 @@ want "shared addr: relay-fwd" "$(signer relay-fwd --set dkimMilter.addr=dkim-mil
 want "fwd addr: relay-fwd" "$(signer relay-fwd --set dkimMilter.addr=dkim-milter:8891 --set fwd.dkimMilter.addr=dkim-milter-fwd:8891)" dkim-milter-fwd:8891
 want "fwd addr: relay-mta keeps the shared one" "$(signer relay-mta --set dkimMilter.addr=dkim-milter:8891 --set fwd.dkimMilter.addr=dkim-milter-fwd:8891)" dkim-milter:8891
 want "fwd addr alone: relay-fwd" "$(signer relay-fwd --set fwd.dkimMilter.addr=dkim-milter-fwd:8891)" dkim-milter-fwd:8891
-want "opendkim: relay-fwd" "$(signer relay-fwd --set opendkim.enabled=true)" relay-opendkim:8891
-refuses "dkimMilter.addr with opendkim" "dkimMilter.addr and opendkim.enabled both set" \
-  --set dkimMilter.addr=dkim-milter:8891 --set opendkim.enabled=true
-refuses "fwd.dkimMilter.addr with opendkim" "fwd.dkimMilter.addr and opendkim.enabled both set" \
-  --set fwd.dkimMilter.addr=dkim-milter-fwd:8891 --set opendkim.enabled=true
 
 out=(--set fwdOut.enabled=true --set fwdOut.saslUser=fwd_out --set fwdOut.saslSecretName=s
   --set fwdOut.tls.secretName=out-tls --set fwd.tls.secretName=fwd-tls --set fwdOut.srsMilter.addr=srs-milter-fwd:8894
@@ -77,8 +72,6 @@ refuses "fwdOut without its login" "fwdOut.enabled needs fwdOut.saslUser and fwd
 refuses "fwdOut without fwd" "fwdOut.enabled needs fwd.enabled" "${out[@]}" --set fwd.enabled=false
 refuses "fwdOut without its TLS secret" "fwdOut.enabled needs fwdOut.tls.secretName" "${out[@]}" --set fwdOut.tls.secretName=
 refuses "fwdOut without relay-fwd's CA" "fwdOut.enabled needs fwd.tls.secretName" "${out[@]}" --set fwd.tls.secretName=
-refuses "fwdOut.dkimMilter.addr with opendkim" "fwdOut.dkimMilter.addr and opendkim.enabled both set" \
-  "${out[@]}" --set dkimMilter.addr= --set opendkim.enabled=true
 
 # NetworkPolicy: which ports each relay pod opens, and to whom.
 np=(--set networkPolicy.enabled=true --set mx.enabled=true

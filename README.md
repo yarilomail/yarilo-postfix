@@ -162,7 +162,7 @@ helm upgrade --install yarilo-relay helm/ \
 | `fwdOut.srsMilter.service.*` | `LoadBalancer`, `externalTrafficPolicy: Local` | Service `relay-fwd-out-srs` for 25, the SRS domain's MX; `loadBalancerIP` is the address its MX record names |
 | `fwdOut.enabled` | `false` | Deploy relay-fwd-out; needs `fwd.enabled`, `fwd.tls.secretName`, `fwdOut.saslUser`, `fwdOut.saslSecretName` and `fwdOut.tls.secretName`. `fwd.dkimMilter.addr` beside it refuses to render |
 | `fwdOut.saslUser`, `fwdOut.saslSecretName` | --- | relay-fwd's login on relay-fwd-out; the Secret's `password` key is read by both relays |
-| `fwdOut.dkimMilter.addr` | --- | relay-fwd-out's signer, e.g. `dkim-milter-fwd:8891`; with `opendkim.enabled` it refuses to render |
+| `fwdOut.dkimMilter.addr` | --- | relay-fwd-out's signer, e.g. `dkim-milter-fwd:8891` |
 | `fwdOut.arcMilter.addr` | --- | relay-fwd-out's ARC sealer, e.g. `arc-milter:8893` ([yarilomail/arc-milter](https://github.com/yarilomail/arc-milter)), added after the DKIM signer (`ARC_MILTER_ADDR`) with `default_action=tempfail`, so its ARC-Message-Signature covers the forwarder's DKIM-Signature and a forward waits in the queue while the sealer is down. arc-milter's own chart opens its port to relay-fwd-out only (`networkPolicy`) |
 | `fwdOut.tls.secretName`, `fwdOut.tls.certificate.*` | --- | relay-fwd-out's certificate, as `fwd.tls`; its names must cover `relay-fwd-out.<namespace>.svc.cluster.local` |
 | `fwdOut.rateLimit.messagesPerMinute` | `0` | forwarded messages per minute through relay-fwd-out; over it relay-fwd gets 4xx and retries from its queue |
@@ -182,10 +182,9 @@ helm upgrade --install yarilo-relay helm/ \
 | `fwd.tls.certificate.*` | off; `kind: Issuer` | cert-manager writes `fwd.tls.secretName`; same fields as `tls.certificate`, the Issuer from `mta.tls.issuer` |
 | `dkim.secretName` | — | Secret with DKIM private key files |
 | `dkim.selector` | `mail` | DKIM selector |
-| `opendkim.enabled` | `false` | run the bundled OpenDKIM (`relay-opendkim`) as the DKIM signer |
-| `dkimMilter.addr` | --- | the DKIM signer as `host:port`, e.g. `dkim-milter:8891` ([yarilomail/dkim-milter](https://github.com/yarilomail/dkim-milter)), added after rspamd to `smtpd_milters` and `non_smtpd_milters` of `relay-mta` and `relay-fwd` (`DKIM_MILTER_ADDR`) with `default_action=tempfail`, so mail waits in the queue while the signer is down; rspamd keeps `milter_default_action = accept`. Set with `opendkim.enabled` it refuses to render |
+| `dkimMilter.addr` | --- | the DKIM signer as `host:port`, e.g. `dkim-milter:8891` ([yarilomail/dkim-milter](https://github.com/yarilomail/dkim-milter)), added after rspamd to `smtpd_milters` and `non_smtpd_milters` of `relay-mta` and `relay-fwd` (`DKIM_MILTER_ADDR`) with `default_action=tempfail`, so mail waits in the queue while the signer is down; rspamd keeps `milter_default_action = accept`. |
 | `mta.mailfromMilter.addr` | --- | mailfrom-milter as `host:port`, e.g. `mailfrom-milter:10031` ([yarilomail/mailfrom-milter](https://github.com/yarilomail/mailfrom-milter)), added to `relay-mta` only (`MAILFROM_MILTER_ADDR`) between rspamd and the signer with `default_action=tempfail`: an authenticated message whose `MAIL FROM` domain is not the login's, or whose `From:` domain is not the `MAIL FROM` domain, is refused before it is signed |
-| `fwd.dkimMilter.addr` | --- | `relay-fwd`'s DKIM signer in place of `dkimMilter.addr`, e.g. `dkim-milter-fwd:8891`, the dkim-milter release with `SIGN_DOMAIN` that signs forwarded mail with the forwarder's domain; empty takes `dkimMilter.addr`. Set with `opendkim.enabled` it refuses to render |
+| `fwd.dkimMilter.addr` | --- | `relay-fwd`'s DKIM signer in place of `dkimMilter.addr`, e.g. `dkim-milter-fwd:8891`, the dkim-milter release with `SIGN_DOMAIN` that signs forwarded mail with the forwarder's domain; empty takes `dkimMilter.addr`. |
 | `mx.rblRestrictions` | — | Extra Postfix RBL restriction entries |
 | `mx.clientAddress.from` | `[]` | With `networkPolicy.enabled`: the pods that dial `mx.clientAddress.xclientPort` and `.proxyPort`, as NetworkPolicy peers; a set port with no peer refuses to render |
 | `networkPolicy.enabled` | `false` | One ingress NetworkPolicy per relay pod, see [NetworkPolicy](#networkpolicy) |
@@ -295,17 +294,7 @@ kubectl create secret generic yarilo-postfix-mysql \
   -n yarilo-relay
 ```
 
-### DKIM secret
-
-The secret must contain key files named `<domain>.<selector>.key`:
-
-```sh
-kubectl create secret generic yarilo-postfix-dkim \
-  --from-file=example.com.mail.key=./example.com.mail.key \
-  -n yarilo-relay
-```
-
-`test/render.sh` (run in CI after `helm lint`) checks which DKIM signer each relay renders with, that a signer address set beside `opendkim.enabled` refuses to render, and which ports each NetworkPolicy opens to whom.
+`test/render.sh` (run in CI after `helm lint`) checks which DKIM signer each relay renders with, relay-fwd-out's milter order and its SRS listener on 25, and which ports each NetworkPolicy opens to whom.
 
 ## Release
 

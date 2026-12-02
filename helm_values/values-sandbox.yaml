@@ -46,9 +46,6 @@ resources:
       memory: 512Mi
 
 # dkim-milter signs, installed beside this release in yarilo-relay.
-opendkim:
-  enabled: false
-
 dkimMilter:
   addr: "dkim-milter:8891"
 

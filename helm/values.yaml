@@ -7,10 +7,6 @@ image:
     repository: rspamd/rspamd
     tag: "4.1.0"
     pullPolicy: IfNotPresent
-  opendkim:
-    repository: instrumentisto/opendkim
-    tag: "2.11"
-    pullPolicy: IfNotPresent
 
 mail:
   domain: example.com
@@ -47,11 +43,7 @@ rspamd:
   rejectScore: 15
   addHeaderScore: 6
 
-opendkim:
-  enabled: false
-
-# The DKIM signer as host:port, e.g. dkim-milter:8891 (yarilomail/dkim-milter),
-# in place of the bundled OpenDKIM; both set refuses to render.
+# The DKIM signer as host:port, e.g. dkim-milter:8891 (yarilomail/dkim-milter).
 dkimMilter:
   addr: ""
 
@@ -211,10 +203,3 @@ resources:
     limits:
       cpu: 500m
       memory: 256Mi
-  opendkim:
-    requests:
-      cpu: 10m
-      memory: 16Mi
-    limits:
-      cpu: 100m
-      memory: 32Mi
