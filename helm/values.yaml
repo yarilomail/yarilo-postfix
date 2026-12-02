@@ -71,8 +71,10 @@ mx:
   ## srs-milter in reverse mode (yarilomail/srs-milter), as host:port. With
   ## it relay-mx accepts the SRS domain as a relay domain, and the milter
   ## refuses at RCPT each address in it that it does not turn back (forged,
-  ## expired, over its reply limit), with default_action=tempfail. Empty: the
-  ## SRS domain is not accepted.
+  ## expired, over its reply limit), with default_action=tempfail. That action
+  ## is the milter's: while it does not answer, relay-mx tempfails ALL inbound
+  ## mail, so run that release in more than one replica. Empty: the SRS
+  ## domain is not accepted.
   srsMilter:
     addr: ""
     # The SRS domain: srs-milter's srs.domain, the same as arc-milter's

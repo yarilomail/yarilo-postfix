@@ -41,7 +41,10 @@ postconf -e "smtpd_recipient_restrictions = ${RCPT_RESTRICTIONS}"
 
 # srs-milter first, so a forged bounce is refused before rspamd scans it.
 # rspamd keeps milter_default_action (accept); srs-milter tempfails, so the
-# SRS domain is never accepted unchecked while it is down.
+# SRS domain is never accepted unchecked while it is down. The action is the
+# milter's, not the domain's: while srs-milter does not answer, relay-mx
+# tempfails ALL inbound mail, the hosted domains' too. Run it in more than
+# one replica.
 _milters="inet:${RSPAMD_ADDR}"
 if [ -n "${SRS_MILTER_ADDR}" ]; then
     _milters="{ inet:${SRS_MILTER_ADDR}, default_action=tempfail }, ${_milters}"
