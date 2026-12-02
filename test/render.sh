@@ -51,18 +51,24 @@ refuses "fwd.dkimMilter.addr with opendkim" "fwd.dkimMilter.addr and opendkim.en
   --set fwd.dkimMilter.addr=dkim-milter-fwd:8891 --set opendkim.enabled=true
 
 out=(--set fwdOut.enabled=true --set fwdOut.saslUser=fwd_out --set fwdOut.saslSecretName=s
-  --set fwdOut.tls.secretName=out-tls --set fwd.tls.secretName=fwd-tls --set postsrsd.enabled=true
+  --set fwdOut.tls.secretName=out-tls --set fwd.tls.secretName=fwd-tls --set fwdOut.srsMilter.addr=srs-milter-fwd:8894
   --set dkimMilter.addr=dkim-milter:8891 --set fwdOut.dkimMilter.addr=dkim-milter-fwd:8891)
 want "fwd-out: relay-fwd-out signs" "$(signer relay-fwd-out "${out[@]}")" dkim-milter-fwd:8891
 want "fwd-out: relay-fwd does not sign" "$(signer relay-fwd "${out[@]}")" none
-want "fwd-out: relay-fwd does not rewrite" "$(envvar relay-fwd POSTSRSD_HOST "${out[@]}")" none
+want "fwd-out: relay-fwd does not rewrite" "$(envvar relay-fwd SRS_MILTER_ADDR "${out[@]}")" none
 want "fwd-out: relay-fwd hands over" "$(envvar relay-fwd FWD_OUT_ADDR "${out[@]}")" relay-fwd-out.default.svc.cluster.local:587
-want "fwd-out: relay-fwd-out rewrites" "$(envvar relay-fwd-out POSTSRSD_HOST "${out[@]}")" relay-postsrsd
+want "fwd-out: relay-fwd-out rewrites" "$(envvar relay-fwd-out SRS_MILTER_ADDR "${out[@]}")" srs-milter-fwd:8894
+want "no srs-milter: relay-fwd-out leaves the sender" "$(envvar relay-fwd-out SRS_MILTER_ADDR "${out[@]}" --set fwdOut.srsMilter.addr=)" none
 want "fwd-out: relay-mta keeps its signer" "$(signer relay-mta "${out[@]}")" dkim-milter:8891
-want "postsrsd: relay-mx turns bounces back" "$(envvar relay-mx SRS_DOMAIN "${out[@]}" --set postsrsd.domain=fwd.example.org --set mx.enabled=true)" fwd.example.org
-want "postsrsd: relay-mx checks recipients with postsrsd" "$(envvar relay-mx POSTSRSD_HOST "${out[@]}" --set mx.enabled=true)" relay-postsrsd
-want "no postsrsd: relay-mx leaves SRS alone" "$(envvar relay-mx SRS_DOMAIN --set mx.enabled=true)" none
-want "no fwd-out: relay-fwd rewrites as before" "$(envvar relay-fwd POSTSRSD_HOST)" relay-postsrsd
+mxsrs=(--set mx.enabled=true --set mx.srsMilter.addr=srs-milter-mx:8894 --set mx.srsMilter.domain=fwd.example.org)
+want "srs-milter: relay-mx accepts the SRS domain" "$(envvar relay-mx SRS_DOMAIN "${mxsrs[@]}")" fwd.example.org
+want "srs-milter: relay-mx checks recipients with it" "$(envvar relay-mx SRS_MILTER_ADDR "${mxsrs[@]}")" srs-milter-mx:8894
+want "no srs-milter: relay-mx does not accept an SRS domain" "$(envvar relay-mx SRS_DOMAIN --set mx.enabled=true --set mx.srsMilter.domain=fwd.example.org)" none
+refuses "relay-mx srs-milter without its domain" "mx.srsMilter.domain is required" --set mx.enabled=true --set mx.srsMilter.addr=srs-milter-mx:8894
+want "no fwd-out: relay-fwd rewrites itself" "$(envvar relay-fwd SRS_MILTER_ADDR --set fwd.srsMilter.addr=srs-milter-fwd:8894)" srs-milter-fwd:8894
+want "no fwd-out, no srs-milter: relay-fwd leaves the sender" "$(envvar relay-fwd SRS_MILTER_ADDR)" none
+refuses "fwd.srsMilter.addr with fwdOut" "relay-fwd-out rewrites, set fwdOut.srsMilter.addr" \
+  "${out[@]}" --set fwd.srsMilter.addr=srs-milter-fwd:8894
 refuses "fwd.dkimMilter.addr with fwdOut" "relay-fwd-out signs, set fwdOut.dkimMilter.addr" \
   "${out[@]}" --set fwd.dkimMilter.addr=dkim-milter-fwd:8891
 refuses "fwdOut without its login" "fwdOut.enabled needs fwdOut.saslUser and fwdOut.saslSecretName" \
@@ -125,17 +131,33 @@ want "arc-milter not on relay-fwd" "$(envvar relay-fwd ARC_MILTER_ADDR "${out[@]
 want "arc-milter not on relay-mta" "$(envvar relay-mta ARC_MILTER_ADDR "${out[@]}" --set fwdOut.arcMilter.addr=arc-milter:8893)" none
 
 # relay-fwd-out's milter list: the signer, then the sealer; each alone as well.
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 fwdout_milters() {
   ( postconf() { case "$2" in smtpd_milters\ =*) echo "${2#smtpd_milters = }" ;; esac; }
     _gen_mysql_cf() { :; }; _sasldb_user() { :; }
     sed -n '/^_milters=""/,/^postconf -e "smtpd_milters/p' docker/postfix/scripts/configure-fwd-out.sh > "$tmp/m.sh"
-    DKIM_MILTER_ADDR="$1" ARC_MILTER_ADDR="$2"; . "$tmp/m.sh" )
+    DKIM_MILTER_ADDR="$1" ARC_MILTER_ADDR="$2" SRS_MILTER_ADDR="${3:-}"; . "$tmp/m.sh" )
 }
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+# mx_srs <SRS_DOMAIN> <SRS_MILTER_ADDR>: relay_domains and smtpd_milters
+# relay-mx sets, or the FATAL line.
+mx_srs() {
+  ( postconf() { case "$2" in relay_domains\ =*|smtpd_milters\ =*) printf '%s|' "$2" ;; esac; }
+    RSPAMD_ADDR=relay-rspamd:11332 SRS_DOMAIN="$1" SRS_MILTER_ADDR="$2"
+    sed -n '/^if \[ -n "${SRS_DOMAIN}" \] ||/,/^fi$/p; /^_milters=/,/^postconf -e "smtpd_milters/p' docker/postfix/scripts/configure-mx.sh > "$tmp/mx.sh"
+    . "$tmp/mx.sh" 2>&1 )
+}
 want "milters: signer then sealer" "$(fwdout_milters dkim-milter-fwd:8891 arc-milter:8893)" \
   "{ inet:dkim-milter-fwd:8891, default_action=tempfail }, { inet:arc-milter:8893, default_action=tempfail }"
 want "milters: signer alone" "$(fwdout_milters dkim-milter-fwd:8891 "")" "{ inet:dkim-milter-fwd:8891, default_action=tempfail }"
 want "milters: sealer alone" "$(fwdout_milters "" arc-milter:8893)" "{ inet:arc-milter:8893, default_action=tempfail }"
+want "milters: SRS, signer, sealer" "$(fwdout_milters dkim-milter-fwd:8891 arc-milter:8893 srs-milter-fwd:8894)" \
+  "{ inet:srs-milter-fwd:8894, default_action=tempfail }, { inet:dkim-milter-fwd:8891, default_action=tempfail }, { inet:arc-milter:8893, default_action=tempfail }"
+want "milters: SRS alone" "$(fwdout_milters "" "" srs-milter-fwd:8894)" "{ inet:srs-milter-fwd:8894, default_action=tempfail }"
+want "relay-mx: SRS domain, srs-milter before rspamd" "$(mx_srs fwd.example.org srs-milter-mx:8894)" \
+  "relay_domains = fwd.example.org|smtpd_milters = { inet:srs-milter-mx:8894, default_action=tempfail }, inet:relay-rspamd:11332|"
+want "relay-mx: no SRS" "$(mx_srs "" "")" "smtpd_milters = inet:relay-rspamd:11332|"
+want "relay-mx: SRS domain without the milter" "$(mx_srs fwd.example.org "")" "FATAL: SRS_DOMAIN and SRS_MILTER_ADDR go together"
+want "relay-mx: the milter without the domain" "$(mx_srs "" srs-milter-mx:8894)" "FATAL: SRS_DOMAIN and SRS_MILTER_ADDR go together"
 
 # relay-mta drops an Authentication-Results in the MX's name; relay-fwd keeps
 # the MX's, which arc-milter copies. Postfix regexp tables are ERE, matched

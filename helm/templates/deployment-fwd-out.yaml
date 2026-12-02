@@ -5,6 +5,9 @@
 {{- if .Values.fwd.dkimMilter.addr }}
 {{- fail "fwd.dkimMilter.addr with fwdOut.enabled: relay-fwd-out signs, set fwdOut.dkimMilter.addr" }}
 {{- end }}
+{{- if .Values.fwd.srsMilter.addr }}
+{{- fail "fwd.srsMilter.addr with fwdOut.enabled: relay-fwd-out rewrites, set fwdOut.srsMilter.addr" }}
+{{- end }}
 {{- if not (and .Values.fwdOut.saslUser .Values.fwdOut.saslSecretName) }}
 {{- fail "fwdOut.enabled needs fwdOut.saslUser and fwdOut.saslSecretName: relay-fwd logs in with them" }}
 {{- end }}
@@ -57,9 +60,9 @@ spec:
             - name: ARC_MILTER_ADDR
               value: {{ . | quote }}
             {{- end }}
-            {{- if .Values.postsrsd.enabled }}
-            - name: POSTSRSD_HOST
-              value: "relay-postsrsd"
+            {{- with .Values.fwdOut.srsMilter.addr }}
+            - name: SRS_MILTER_ADDR
+              value: {{ . | quote }}
             {{- end }}
             - name: SASL_USER
               value: {{ .Values.fwdOut.saslUser | quote }}

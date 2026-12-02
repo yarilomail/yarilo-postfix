@@ -1,12 +1,13 @@
 #!/bin/sh
 # relay-fwd-out: yarilo's mail for other domains, from relay-fwd only. Signs it
-# (dkim-milter-fwd) and rewrites the envelope sender with SRS, then delivers.
+# (dkim-milter-fwd), rewrites the envelope sender with SRS (srs-milter), seals
+# it (arc-milter), then delivers.
 set -eu
 . /common.sh
 
 DKIM_MILTER_ADDR="${DKIM_MILTER_ADDR:-}"
 ARC_MILTER_ADDR="${ARC_MILTER_ADDR:-}"
-POSTSRSD_HOST="${POSTSRSD_HOST:-}"
+SRS_MILTER_ADDR="${SRS_MILTER_ADDR:-}"
 SASL_USER="${SASL_USER:?SASL_USER: the account relay-fwd logs in with}"
 SASL_PASSWORD="${SASL_PASSWORD:?SASL_PASSWORD is required}"
 RATE_LIMIT="${RATE_LIMIT:-0}"
@@ -15,20 +16,18 @@ RATE_LIMIT="${RATE_LIMIT:-0}"
 
 postconf -e "relayhost ="
 
-# A local sender keeps its address: the first map that answers wins, so the
-# domain table stops the lookup before postsrsd for every active local domain.
-if [ -n "${POSTSRSD_HOST}" ]; then
-    _gen_mysql_cf /etc/postfix/mysql-local-sender.cf \
-        "SELECT '%s' FROM domain WHERE domain='%d' AND active=1"
-    postconf -e "sender_canonical_maps = mysql:/etc/postfix/mysql-local-sender.cf, socketmap:inet:${POSTSRSD_HOST}:10003:forward"
-    postconf -e "sender_canonical_classes = envelope_sender"
-fi
-
-# The ARC sealer after the DKIM signer, so its AMS covers the DKIM-Signature;
-# both tempfail, so a forward waits in the queue rather than leave unsigned.
+# srs-milter first: it changes the envelope sender only, which neither the
+# DKIM signature nor the ARC seal covers, so its place does not touch them;
+# first, a forward it cannot rewrite is tempfailed before anything is signed.
+# Then the ARC sealer after the DKIM signer, so its AMS covers the
+# DKIM-Signature. All tempfail, so a forward waits in the queue rather than
+# leave unsigned or with a sender that fails SPF.
 _milters=""
+if [ -n "${SRS_MILTER_ADDR}" ]; then
+    _milters="{ inet:${SRS_MILTER_ADDR}, default_action=tempfail }"
+fi
 if [ -n "${DKIM_MILTER_ADDR}" ]; then
-    _milters="{ inet:${DKIM_MILTER_ADDR}, default_action=tempfail }"
+    _milters="${_milters:+${_milters}, }{ inet:${DKIM_MILTER_ADDR}, default_action=tempfail }"
 fi
 if [ -n "${ARC_MILTER_ADDR}" ]; then
     _milters="${_milters:+${_milters}, }{ inet:${ARC_MILTER_ADDR}, default_action=tempfail }"

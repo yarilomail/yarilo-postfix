@@ -1,6 +1,6 @@
 {{- /*
 Ingress to the relay pods, one policy per pod, each port open only to the
-pods that dial it. The milters, rspamd and postsrsd run in pods of their own
+pods that dial it. The milters and rspamd run in pods of their own
 that these policies do not select. Egress is left open.
 */ -}}
 {{- if .Values.networkPolicy.enabled }}
