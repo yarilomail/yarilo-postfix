@@ -58,17 +58,10 @@ TLS volume — no-op when secretName is empty.
 {{- end -}}
 
 {{/*
-The DKIM signing milter both relays add: dkim-milter at dkimMilter.addr, or
-the bundled OpenDKIM. Both at once would sign every message twice.
+The DKIM signing milter both relays add: dkim-milter at dkimMilter.addr.
 */}}
 {{- define "yarilo-postfix.dkimSigner" -}}
-{{- if and .Values.dkimMilter.addr .Values.opendkim.enabled -}}
-{{- fail "dkimMilter.addr and opendkim.enabled both set: pick one DKIM signer" -}}
-{{- else if .Values.dkimMilter.addr -}}
 {{- .Values.dkimMilter.addr -}}
-{{- else if .Values.opendkim.enabled -}}
-relay-opendkim:8891
-{{- end -}}
 {{- end }}
 
 {{/*
@@ -76,9 +69,7 @@ relay-fwd's signer: fwd.dkimMilter.addr (the release that signs forwarded
 mail with the forwarder's domain), else the one both relays share.
 */}}
 {{- define "yarilo-postfix.fwdDkimSigner" -}}
-{{- if and .Values.fwd.dkimMilter.addr .Values.opendkim.enabled -}}
-{{- fail "fwd.dkimMilter.addr and opendkim.enabled both set: pick one DKIM signer" -}}
-{{- else if .Values.fwd.dkimMilter.addr -}}
+{{- if .Values.fwd.dkimMilter.addr -}}
 {{- .Values.fwd.dkimMilter.addr -}}
 {{- else -}}
 {{- include "yarilo-postfix.dkimSigner" . -}}
@@ -86,20 +77,9 @@ mail with the forwarder's domain), else the one both relays share.
 {{- end }}
 
 {{/*
-The SRS domain: postsrsd.domain, else mail.domain. It must equal
-arc-milter's sealDomain, which lives in the other chart.
-*/}}
-{{- define "yarilo-postfix.srsDomain" -}}
-{{- .Values.postsrsd.domain | default .Values.mail.domain -}}
-{{- end }}
-
-{{/*
-relay-fwd-out's signer: fwdOut.dkimMilter.addr; OpenDKIM beside it refuses.
+relay-fwd-out's signer: fwdOut.dkimMilter.addr.
 */}}
 {{- define "yarilo-postfix.fwdOutDkimSigner" -}}
-{{- if and .Values.fwdOut.dkimMilter.addr .Values.opendkim.enabled -}}
-{{- fail "fwdOut.dkimMilter.addr and opendkim.enabled both set: pick one DKIM signer" -}}
-{{- end -}}
 {{- .Values.fwdOut.dkimMilter.addr -}}
 {{- end }}
 

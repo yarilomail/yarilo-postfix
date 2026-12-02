@@ -46,9 +46,6 @@ resources:
       memory: 512Mi
 
 # dkim-milter signs, installed beside this release in yarilo-relay.
-opendkim:
-  enabled: false
-
 dkimMilter:
   addr: "dkim-milter:8891"
 
@@ -119,14 +116,22 @@ fwd:
   service:
     type: ClusterIP
 
-## Mail for other domains leaves through relay-fwd-out, signed
-## d=fwd.d00001.test by dkim-milter-fwd and SRS-rewritten to that domain.
+## Mail for other domains leaves through relay-fwd-out, SRS-rewritten to
+## fwd.d00001.test by srs-milter-fwd.
 fwdOut:
   enabled: true
   saslUser: "fwd_out"
   saslSecretName: "fwd-out-sasl-secret"
   dkimMilter:
     addr: "dkim-milter-fwd:8891"
+  # srs-milter in both directions (helm_values/values-sandbox.yaml in
+  # srs-milter); relay-fwd-out is fwd.d00001.test's MX on 10.50.80.31:25, the
+  # pool's address no other Service holds.
+  srsMilter:
+    addr: "srs-milter-fwd:8894"
+    domain: fwd.d00001.test
+    service:
+      loadBalancerIP: 10.50.80.31
   # After the signer. Until the arc key row for fwd.d00001.test exists, it
   # passes mail on unsealed (arc_messages_total{result="no_key"}).
   arcMilter:
@@ -144,15 +149,6 @@ fwdOut:
         - relay-fwd-out.yarilo-relay
   rateLimit:
     messagesPerMinute: 30
-
-postsrsd:
-  enabled: true
-  # arc-milter's sealDomain (helm_values/values-sandbox.yaml in arc-milter).
-  domain: fwd.d00001.test
-  secretName: postsrsd-secret
-  debug: true
-  service:
-    type: ClusterIP
 
 # yarilo's backend pods dial relay-mta:587 (Submission, JMAP) and
 # relay-fwd:587 (Sieve); the relay logs show no other client.

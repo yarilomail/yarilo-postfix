@@ -7,14 +7,6 @@ image:
     repository: rspamd/rspamd
     tag: "4.1.0"
     pullPolicy: IfNotPresent
-  opendkim:
-    repository: instrumentisto/opendkim
-    tag: "2.11"
-    pullPolicy: IfNotPresent
-  postsrsd:
-    repository: ghcr.io/0kaba0hub/postsrsd
-    tag: "2.1.0-5"
-    pullPolicy: IfNotPresent
 
 mail:
   domain: example.com
@@ -51,11 +43,7 @@ rspamd:
   rejectScore: 15
   addHeaderScore: 6
 
-opendkim:
-  enabled: false
-
-# The DKIM signer as host:port, e.g. dkim-milter:8891 (yarilomail/dkim-milter),
-# in place of the bundled OpenDKIM; both set refuses to render.
+# The DKIM signer as host:port, e.g. dkim-milter:8891 (yarilomail/dkim-milter).
 dkimMilter:
   addr: ""
 
@@ -136,9 +124,11 @@ fwd:
     annotations: {}
 
 ## relay-fwd-out signs yarilo's mail for other domains and rewrites its
-## envelope sender with SRS; relay-fwd hands it over on 587 with this login
-## and verifies its certificate against fwd.tls's ca.crt. With it enabled
-## relay-fwd neither signs nor rewrites: fwd.dkimMilter.addr refuses to render.
+## envelope sender with SRS (srs-milter); relay-fwd hands it over on 587 with
+## this login and verifies its certificate against fwd.tls's ca.crt. With it
+## enabled relay-fwd does not sign: fwd.dkimMilter.addr refuses to render.
+## SRS lives here alone, in both directions: relay-fwd and relay-mx never
+## rewrite, and without relay-fwd-out forwards leave unrewritten.
 fwdOut:
   enabled: false
   saslUser: ""
@@ -147,6 +137,26 @@ fwdOut:
   # dkim-milter-fwd as host:port: it signs yarilo's own mail, never a redirect.
   dkimMilter:
     addr: ""
+  # srs-milter (yarilomail/srs-milter, mode both) as host:port, with the SRS
+  # domain. On 587 it is first in the milter list: it keeps the address of a
+  # sender in a local domain (its own lookup of the domain table) and
+  # rewrites the rest into the SRS domain. relay-fwd-out is also the SRS
+  # domain's MX: with a domain it listens on 25 for that domain alone, with
+  # no login, and srs-milter refuses at RCPT every address it does not turn
+  # back and turns the rest back to the original sender. Both with
+  # default_action=tempfail, which holds forwards and mail to the SRS domain
+  # only. Both or neither: empty leaves the sender as it came and opens no 25.
+  srsMilter:
+    addr: ""
+    domain: ""
+    # The SRS domain's MX: a Service of its own for 25, on an address of its
+    # own (the MX record of the domain points there). LoadBalancer with
+    # externalTrafficPolicy Local keeps the client's address for Postfix.
+    service:
+      type: LoadBalancer
+      loadBalancerIP: ""
+      externalTrafficPolicy: Local
+      annotations: {}
   # arc-milter as host:port, after the DKIM signer; empty: no ARC seal. Its
   # chart's NetworkPolicy opens the milter port to relay-fwd-out only.
   arcMilter:
@@ -167,18 +177,6 @@ fwdOut:
     messagesPerMinute: 0
   service:
     port: 587
-
-postsrsd:
-  enabled: false
-  # The SRS domain, empty takes mail.domain. With relay-fwd-out it must equal
-  # arc-milter's sealDomain, and its MX must be relay-mx, which turns
-  # bounces to it back.
-  domain: ""
-  secretName: ""
-  redisAddr: ""
-  debug: false
-  service:
-    type: ClusterIP
 
 ## Ingress NetworkPolicy per relay pod: relay-mx 25 from anywhere, relay-mta
 ## and relay-fwd 587 from the peers below, relay-fwd-out 587 from relay-fwd.
@@ -205,17 +203,3 @@ resources:
     limits:
       cpu: 500m
       memory: 256Mi
-  opendkim:
-    requests:
-      cpu: 10m
-      memory: 16Mi
-    limits:
-      cpu: 100m
-      memory: 32Mi
-  postsrsd:
-    requests:
-      cpu: 10m
-      memory: 16Mi
-    limits:
-      cpu: 100m
-      memory: 32Mi

@@ -5,6 +5,9 @@
 {{- if .Values.fwd.dkimMilter.addr }}
 {{- fail "fwd.dkimMilter.addr with fwdOut.enabled: relay-fwd-out signs, set fwdOut.dkimMilter.addr" }}
 {{- end }}
+{{- if ne (empty .Values.fwdOut.srsMilter.addr) (empty .Values.fwdOut.srsMilter.domain) }}
+{{- fail "fwdOut.srsMilter.addr and fwdOut.srsMilter.domain go together" }}
+{{- end }}
 {{- if not (and .Values.fwdOut.saslUser .Values.fwdOut.saslSecretName) }}
 {{- fail "fwdOut.enabled needs fwdOut.saslUser and fwdOut.saslSecretName: relay-fwd logs in with them" }}
 {{- end }}
@@ -40,6 +43,10 @@ spec:
           ports:
             - containerPort: 587
               name: submission
+            {{- if .Values.fwdOut.srsMilter.domain }}
+            - containerPort: 25
+              name: smtp
+            {{- end }}
           env:
             - name: RELAY_TYPE
               value: fwd-out
@@ -57,9 +64,11 @@ spec:
             - name: ARC_MILTER_ADDR
               value: {{ . | quote }}
             {{- end }}
-            {{- if .Values.postsrsd.enabled }}
-            - name: POSTSRSD_HOST
-              value: "relay-postsrsd"
+            {{- with .Values.fwdOut.srsMilter.addr }}
+            - name: SRS_MILTER_ADDR
+              value: {{ . | quote }}
+            - name: SRS_DOMAIN
+              value: {{ $.Values.fwdOut.srsMilter.domain | quote }}
             {{- end }}
             - name: SASL_USER
               value: {{ .Values.fwdOut.saslUser | quote }}
