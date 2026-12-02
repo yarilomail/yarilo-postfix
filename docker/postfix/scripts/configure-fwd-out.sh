@@ -25,6 +25,12 @@ if [ -n "${SRS_DOMAIN}" ] || [ -n "${SRS_MILTER_ADDR}" ]; then
     [ -n "${SRS_DOMAIN}" ] && [ -n "${SRS_MILTER_ADDR}" ] \
         || { echo "FATAL: SRS_DOMAIN and SRS_MILTER_ADDR go together" >&2; exit 1; }
     postconf -e "relay_domains = ${SRS_DOMAIN}"
+    # 25 takes the SRS domain itself and nothing else: reject_unauth_destination
+    # alone would also pass mydestination (localhost) and the SRS domain's
+    # subdomains. A literal match on the domain, every other recipient refused.
+    _srs_re=$(printf '%s' "${SRS_DOMAIN}" | sed 's/[.]/\\./g')
+    printf '/@%s$/ OK\n/./ 550 5.1.1 Recipient address rejected: only %s is served here\n' \
+        "${_srs_re}" "${SRS_DOMAIN}" > /etc/postfix/srs-recipients.regexp
 fi
 
 # srs-milter first: it changes the envelope sender only, which neither the
@@ -71,7 +77,7 @@ smtp      inet  n       -       n       -       -       smtpd
   -o smtpd_sasl_auth_enable=no
   -o smtpd_helo_required=yes
   -o smtpd_relay_restrictions=reject_unauth_destination
-  -o smtpd_recipient_restrictions=reject_non_fqdn_recipient,reject_unauth_destination
+  -o smtpd_recipient_restrictions=reject_non_fqdn_recipient,reject_unauth_destination,check_recipient_access,regexp:/etc/postfix/srs-recipients.regexp,reject
   -o smtpd_milters={inet:${SRS_MILTER_ADDR},default_action=tempfail}
 EOF
 fi

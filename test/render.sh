@@ -139,7 +139,7 @@ fwdout_srs() {
   ( postconf() { case "$2" in relay_domains\ =*) printf '%s|' "$2" ;; esac; }
     SRS_DOMAIN="$1" SRS_MILTER_ADDR="$2"; : > "$tmp/master.cf"
     sed -n '/^if \[ -n "${SRS_DOMAIN}" \] ||/,/^fi$/p; /^if \[ -n "${SRS_DOMAIN}" \]; then/,/^fi$/p' docker/postfix/scripts/configure-fwd-out.sh \
-      | sed "s|/etc/postfix/master.cf|$tmp/master.cf|" > "$tmp/srs.sh"
+      | sed "s|/etc/postfix/master.cf|$tmp/master.cf|; s|/etc/postfix/srs-recipients.regexp|$tmp/srs-recipients.regexp|" > "$tmp/srs.sh"
     . "$tmp/srs.sh" 2>&1; tr -s ' \n' ' ' < "$tmp/master.cf" )
 }
 want "milters: signer then sealer" "$(fwdout_milters dkim-milter-fwd:8891 arc-milter:8893)" \
@@ -155,6 +155,25 @@ want "SRS: 25 listens" "$(echo "$srs25" | grep -c 'smtp inet n - n - - smtpd')" 
 want "SRS: 25 has no login" "$(echo "$srs25" | grep -c 'smtpd_sasl_auth_enable=no')" 1
 want "SRS: 25 relays only its domain, no mynetworks" "$(echo "$srs25" | grep -o 'smtpd_relay_restrictions=[^ ]*')" "smtpd_relay_restrictions=reject_unauth_destination"
 want "SRS: 25 runs srs-milter alone" "$(echo "$srs25" | grep -o 'smtpd_milters=[^ ]*')" "smtpd_milters={inet:srs-milter-fwd:8894,default_action=tempfail}"
+want "SRS: 25 refuses what the regexp does not take" "$(echo "$srs25" | grep -o 'smtpd_recipient_restrictions=[^ ]*')" \
+  "smtpd_recipient_restrictions=reject_non_fqdn_recipient,reject_unauth_destination,check_recipient_access,regexp:$tmp/srs-recipients.regexp,reject"
+# srs_rcpt <address>: the action the 25 listener's regexp gives it, first match
+# wins as in Postfix (matched without case, as Postfix regexp tables are).
+srs_rcpt() {
+  local re act
+  while read -r re act; do
+    re=${re#/}; re=${re%/}
+    if printf '%s\n' "$1" | grep -Eiq "$re"; then echo "${act%% *}"; return; fi
+  done < "$tmp/srs-recipients.regexp"
+  echo none
+}
+want "SRS: 25 takes the SRS domain" "$(srs_rcpt SRS0=ab=CD=ext.test=x@fwd.example.org)" OK
+want "SRS: 25 takes it in any case" "$(srs_rcpt SRS0=ab=CD=ext.test=x@FWD.Example.ORG)" OK
+want "SRS: 25 refuses localhost" "$(srs_rcpt root@localhost)" 550
+want "SRS: 25 refuses a subdomain" "$(srs_rcpt x@sub.fwd.example.org)" 550
+want "SRS: 25 refuses a longer name" "$(srs_rcpt x@fwd.example.org.evil)" 550
+want "SRS: dot is not a wildcard" "$(srs_rcpt x@fwdXexample.org)" 550
+want "SRS: 25 refuses the relay's own domain" "$(srs_rcpt postmaster@example.org)" 550
 want "no SRS: no 25" "$(fwdout_srs "" "")" ""
 want "SRS domain without the milter" "$(fwdout_srs fwd.example.org "")" "FATAL: SRS_DOMAIN and SRS_MILTER_ADDR go together"
 want "the milter without the domain" "$(fwdout_srs "" srs-milter-fwd:8894)" "FATAL: SRS_DOMAIN and SRS_MILTER_ADDR go together"
