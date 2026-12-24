@@ -54,6 +54,10 @@ spec:
             - name: RBL_RESTRICTIONS
               value: {{ .Values.mx.rblRestrictions | quote }}
             {{- end }}
+            {{- with .Values.mx.policyd.addr }}
+            - name: POLICYD_ADDR
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.mx.clientAddress.xclientPort }}
             - name: MX_XCLIENT_PORT
               value: {{ . | quote }}

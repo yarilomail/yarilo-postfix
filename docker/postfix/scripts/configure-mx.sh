@@ -25,6 +25,12 @@ RCPT_RESTRICTIONS="permit_mynetworks, reject_non_fqdn_recipient, reject_unknown_
 if [ -n "${RBL_RESTRICTIONS}" ]; then
     RCPT_RESTRICTIONS="${RCPT_RESTRICTIONS}, ${RBL_RESTRICTIONS}"
 fi
+# policyd: hourly receive limits of a mailbox. Off while POLICYD_ADDR is empty.
+# Last, after reject_unlisted_recipient: only a recipient that exists and passed
+# the RBL is counted. DUNNO on a timeout: mail goes on when policyd is down.
+if [ -n "${POLICYD_ADDR:-}" ]; then
+    RCPT_RESTRICTIONS="${RCPT_RESTRICTIONS}, reject_unlisted_recipient, check_policy_service { inet:${POLICYD_ADDR}, timeout=10s, default_action=DUNNO, policy_context=receive }"
+fi
 postconf -e "smtpd_recipient_restrictions = ${RCPT_RESTRICTIONS}"
 
 postconf -e "milter_default_action = accept"

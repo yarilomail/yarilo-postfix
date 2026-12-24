@@ -51,6 +51,10 @@ spec:
             - name: MAILFROM_MILTER_ADDR
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.mta.policyd.addr }}
+            - name: POLICYD_ADDR
+              value: {{ . | quote }}
+            {{- end }}
             {{- with include "yarilo-postfix.dkimSigner" . }}
             - name: DKIM_MILTER_ADDR
               value: {{ . | quote }}

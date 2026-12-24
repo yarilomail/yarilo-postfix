@@ -74,6 +74,10 @@ mta:
   ## Sender check before the signer; the milter runs in this namespace.
   mailfromMilter:
     addr: "mailfrom-milter:10031"
+  ## Hourly send limits; policyd runs in this namespace. relay-mx gets its
+  ## hook after accept.sh and the failure check on relay-mta.
+  policyd:
+    addr: "policyd:12341"
   ## relay-mta: yarilo's Submission dials it by its service name and verifies
   ## it against the internal CA; an Issuer on a copy of that CA lives here.
   tls:
