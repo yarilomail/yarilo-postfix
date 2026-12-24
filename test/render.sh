@@ -194,4 +194,35 @@ want "relay-mta sets the rule" "$(grep -c 'own-ar-regexp.sh "${MAIL_HOSTNAME}"' 
 want "relay-mta: not in attached messages" "$(grep -cx 'postconf -e "nested_header_checks ="' docker/postfix/scripts/configure-mta.sh)" 1
 want "relay-fwd does not" "$(grep -c 'own-ar-regexp' docker/postfix/scripts/configure-fwd.sh docker/postfix/scripts/configure-fwd-out.sh | awk -F: '{s+=$2} END {print s}')" 0
 
+# policyd: env only when its address is set, and the hook lines the scripts write.
+want "policyd: relay-mta off by default" "$(envvar relay-mta POLICYD_ADDR)" none
+want "policyd: relay-mx off by default" "$(envvar relay-mx POLICYD_ADDR --set mx.enabled=true)" none
+want "policyd: relay-mta address" "$(envvar relay-mta POLICYD_ADDR --set mta.policyd.addr=policyd:12341)" policyd:12341
+want "policyd: relay-mx address" "$(envvar relay-mx POLICYD_ADDR --set mx.enabled=true --set mx.policyd.addr=policyd:12341)" policyd:12341
+want "policyd: relay-mta address does not reach relay-mx" "$(envvar relay-mx POLICYD_ADDR --set mx.enabled=true --set mta.policyd.addr=policyd:12341)" none
+want "policyd: relay-mx address does not reach relay-mta" "$(envvar relay-mta POLICYD_ADDR --set mx.enabled=true --set mx.policyd.addr=policyd:12341)" none
+want "policyd: not on relay-fwd" "$(envvar relay-fwd POLICYD_ADDR --set mta.policyd.addr=policyd:12341 --set mx.policyd.addr=policyd:12341)" none
+# mta_policyd <POLICYD_ADDR>: the restriction lines relay-mta writes, "|"-joined.
+mta_policyd() {
+  ( postconf() { printf '%s|' "$2"; }
+    sed -n '/^if \[ -n "${POLICYD_ADDR}" \]; then/,/^fi$/p' docker/postfix/scripts/configure-mta.sh > "$tmp/p.sh"
+    POLICYD_ADDR="$1"; . "$tmp/p.sh" )
+}
+# mx_rcpt <POLICYD_ADDR> <RBL_RESTRICTIONS>: relay-mx's smtpd_recipient_restrictions.
+mx_rcpt() {
+  ( postconf() { case "$2" in smtpd_recipient_restrictions\ =*) echo "${2#smtpd_recipient_restrictions = }" ;; esac; }
+    sed -n '/^RCPT_RESTRICTIONS=/,/^postconf -e "smtpd_recipient_restrictions/p' docker/postfix/scripts/configure-mx.sh > "$tmp/r.sh"
+    POLICYD_ADDR="$1" RBL_RESTRICTIONS="$2"; . "$tmp/r.sh" )
+}
+hook_send="check_policy_service { inet:policyd:12341, timeout=10s, default_action=DUNNO, policy_context=send }"
+want "policyd: relay-mta writes nothing without an address" "$(mta_policyd "")" ""
+want "policyd: relay-mta on RCPT and at the end of the message" "$(mta_policyd policyd:12341)" \
+  "smtpd_recipient_restrictions = ${hook_send}|smtpd_end_of_data_restrictions = ${hook_send}|"
+want "policyd: relay-mx without an address" "$(mx_rcpt "" "reject_rbl_client rbl.test")" \
+  "permit_mynetworks, reject_non_fqdn_recipient, reject_unknown_recipient_domain, reject_unauth_destination, reject_rbl_client rbl.test"
+want "policyd: relay-mx last, after the RBL and reject_unlisted_recipient" "$(mx_rcpt policyd:12341 "reject_rbl_client rbl.test")" \
+  "permit_mynetworks, reject_non_fqdn_recipient, reject_unknown_recipient_domain, reject_unauth_destination, reject_rbl_client rbl.test, reject_unlisted_recipient, check_policy_service { inet:policyd:12341, timeout=10s, default_action=DUNNO, policy_context=receive }"
+want "policyd: relay-mx without RBL" "$(mx_rcpt policyd:12341 "")" \
+  "permit_mynetworks, reject_non_fqdn_recipient, reject_unknown_recipient_domain, reject_unauth_destination, reject_unlisted_recipient, check_policy_service { inet:policyd:12341, timeout=10s, default_action=DUNNO, policy_context=receive }"
+
 [ "$fails" -eq 0 ] || { echo "$fails render check(s) failed"; exit 1; }

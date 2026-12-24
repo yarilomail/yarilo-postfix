@@ -7,6 +7,7 @@ LMTP_PORT="${LMTP_PORT:-24}"
 RSPAMD_ADDR="${RSPAMD_ADDR:-localhost:11332}"
 DKIM_MILTER_ADDR="${DKIM_MILTER_ADDR:-}"
 MAILFROM_MILTER_ADDR="${MAILFROM_MILTER_ADDR:-}"
+POLICYD_ADDR="${POLICYD_ADDR:-}"
 SASL_LOGIN_ADDR="${SASL_LOGIN_ADDR:-yarilo-sasl-login:12345}"
 
 postconf -e "relayhost ="
@@ -38,6 +39,15 @@ sh /own-ar-regexp.sh "${MAIL_HOSTNAME}" > /etc/postfix/own-auth-results.regexp
 postconf -e "header_checks = regexp:/etc/postfix/own-auth-results.regexp"
 # Not inside an attached message: its header is one the MX wrote for real.
 postconf -e "nested_header_checks ="
+
+# policyd: hourly send limits of a login. Off while POLICYD_ADDR is empty.
+# DUNNO on a timeout or a refused connection: mail goes on when policyd is down.
+# RCPT refuses a login over its limit; END-OF-MESSAGE counts the recipients.
+if [ -n "${POLICYD_ADDR}" ]; then
+    _policyd="check_policy_service { inet:${POLICYD_ADDR}, timeout=10s, default_action=DUNNO, policy_context=send }"
+    postconf -e "smtpd_recipient_restrictions = ${_policyd}"
+    postconf -e "smtpd_end_of_data_restrictions = ${_policyd}"
+fi
 
 _milters="inet:${RSPAMD_ADDR}"
 # mailfrom-milter and the signer default to tempfail: with either down mail waits
