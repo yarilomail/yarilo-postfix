@@ -61,8 +61,8 @@ mx:
   enabled: false
   # Space-separated Postfix reject_rbl_client entries appended to smtpd_recipient_restrictions.
   rblRestrictions: "reject_rbl_client zen.spamhaus.org, reject_rbl_client bl.spamcop.net"
-  ## policyd (yarilomail/policyd) as host:port, e.g. policyd:12341: hourly
-  ## receive limits per mailbox, after reject_unlisted_recipient. Empty = no hook.
+  ## policyd (yarilomail/policyd) as host:port, e.g. policyd:12341: receive
+  ## limits per mailbox in policyd's window, after reject_unlisted_recipient. Empty = no hook.
   policyd:
     addr: ""
   # A fronted client's real address reaches the MX one of two ways, and each
@@ -89,8 +89,8 @@ mta:
   ## (yarilomail/mailfrom-milter); relay-mta only, before the DKIM signer.
   mailfromMilter:
     addr: ""
-  ## policyd (yarilomail/policyd) as host:port, e.g. policyd:12341: hourly
-  ## send limits per login, on RCPT and at the end of the message. Empty = no hook.
+  ## policyd (yarilomail/policyd) as host:port, e.g. policyd:12341: send
+  ## limits per login in policyd's window, on RCPT and at the end of the message. Empty = no hook.
   policyd:
     addr: ""
   ## tls gives relay-mta a secret of its own in place of tls.secretName, with
