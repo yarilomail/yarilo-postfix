@@ -248,8 +248,9 @@ want "xclient: no hosts falls back to mynetworks" "$(mx_xclient 10024 "")" \
 # relay-fwd alone has trusted networks of its own: on the stand the pod
 # network, from which yarilo's Sieve sender hands over mail without a login.
 want "fwd mynetworks: stand relay-fwd trusts loopback and the pod network" "$(envvar relay-fwd MAIL_MYNETWORKS "${sb[@]}")" "127.0.0.0/8 10.1.0.0/16"
-want "fwd mynetworks: chart default takes mail.mynetworks" "$(envvar relay-fwd MAIL_MYNETWORKS)" 127.0.0.0/8
-want "fwd mynetworks: empty takes mail.mynetworks" "$(envvar relay-fwd MAIL_MYNETWORKS --set mail.mynetworks=192.0.2.0/24)" 192.0.2.0/24
+want "fwd mynetworks: chart default is loopback and 10.0.0.0/8" "$(envvar relay-fwd MAIL_MYNETWORKS)" "127.0.0.0/8 10.0.0.0/8"
+want "fwd mynetworks: chart default relay-mx stays loopback" "$(envvar relay-mx MAIL_MYNETWORKS --set mx.enabled=true)" 127.0.0.0/8
+want "fwd mynetworks: empty takes mail.mynetworks" "$(envvar relay-fwd MAIL_MYNETWORKS --set fwd.mynetworks= --set mail.mynetworks=192.0.2.0/24)" 192.0.2.0/24
 for r in relay-mx relay-mta relay-fwd-out; do
   want "fwd mynetworks: stand $r keeps loopback" "$(envvar $r MAIL_MYNETWORKS "${sb[@]}")" 127.0.0.0/8
 done
