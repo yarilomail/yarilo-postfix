@@ -24,6 +24,12 @@ yarilo:
   lmtpHost: ""
   lmtpPort: "24"
 
+## The user database. driver: mysql or pgsql, for every lookup of the
+## relays (domains, aliases, mailboxes, senders). mysql.host and
+## mysql.secretName serve both drivers; host may carry a port (host:port).
+db:
+  driver: mysql
+
 mysql:
   secretName: ""
   host: "yarilo-mysql"

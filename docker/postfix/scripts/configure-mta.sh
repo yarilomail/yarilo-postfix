@@ -11,8 +11,8 @@ POLICYD_ADDR="${POLICYD_ADDR:-}"
 SASL_LOGIN_ADDR="${SASL_LOGIN_ADDR:-yarilo-sasl-login:12345}"
 
 postconf -e "relayhost ="
-postconf -e "virtual_mailbox_domains = mysql:/etc/postfix/mysql-domains.cf"
-postconf -e "virtual_alias_maps = mysql:/etc/postfix/mysql-aliases.cf"
+postconf -e "virtual_mailbox_domains = $(_db_map domains)"
+postconf -e "virtual_alias_maps = $(_db_map aliases)"
 postconf -e "virtual_transport = lmtp:[${LMTP_HOST}]:${LMTP_PORT}"
 postconf -e "lmtp_destination_recipient_limit = 1"
 postconf -e "lmtp_assume_final = yes"
@@ -28,9 +28,9 @@ postconf -e "smtpd_relay_restrictions = permit_mynetworks permit_sasl_authentica
 postconf -e "smtpd_sender_restrictions = reject_authenticated_sender_login_mismatch"
 # A login owns its address and the alias rows naming it in goto, in its domain
 # by mailfrom-milter; %u keeps the @domain lookup from reaching a catch-all.
-_gen_mysql_cf /etc/postfix/mysql-sender-login.cf \
-    "SELECT username FROM mailbox WHERE username='%u@%d' AND active=1 UNION ALL SELECT goto FROM alias WHERE address='%u@%d' AND active=1"
-postconf -e "smtpd_sender_login_maps = mysql:/etc/postfix/mysql-sender-login.cf"
+_gen_db_cf sender-login \
+    "SELECT username FROM mailbox WHERE username='%u@%d' AND active='1' UNION ALL SELECT goto FROM alias WHERE address='%u@%d' AND active='1'"
+postconf -e "smtpd_sender_login_maps = $(_db_map sender-login)"
 
 # Every message here comes from a login: one that brings an
 # Authentication-Results in the MX's name loses it before arc-milter could

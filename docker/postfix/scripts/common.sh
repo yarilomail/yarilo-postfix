@@ -19,25 +19,62 @@ postconf -e "maillog_file = /dev/stdout"
 postconf -e "mynetworks = ${MAIL_MYNETWORKS}"
 postconf -e "smtpd_banner = \$myhostname ESMTP"
 
+# The user database: DB_DRIVER mysql (default) or pgsql. The MYSQL_* names
+# serve both drivers; they keep their names for the Secrets that exist.
+DB_DRIVER="${DB_DRIVER:-mysql}"
 MYSQL_HOST="${MYSQL_HOST:-localhost}"
 MYSQL_USER="${MYSQL_USER:-postfix}"
 MYSQL_PASSWORD="${MYSQL_PASSWORD:-}"
 MYSQL_DBNAME="${MYSQL_DBNAME:-yarilo}"
+case "${DB_DRIVER}" in
+    mysql|pgsql) ;;
+    *) echo "FATAL: DB_DRIVER=${DB_DRIVER}: want mysql or pgsql" >&2; exit 1 ;;
+esac
 
-_gen_mysql_cf() {
-    local _file="$1" _query="$2"
-    printf 'hosts = %s\nuser = %s\npassword = %s\ndbname = %s\nquery = %s\ntls_verify_cert = no\n' \
-        "${MYSQL_HOST}" "${MYSQL_USER}" "${MYSQL_PASSWORD}" "${MYSQL_DBNAME}" "${_query}" \
-        > "${_file}"
+# _urlenc <text>: percent-encoding for a PostgreSQL connection URI; only the
+# unreserved characters stay as they are.
+_urlenc() {
+    printf '%s' "$1" | od -An -v -tx1 | tr -s ' ' '\n' | while read -r _h; do
+        [ -n "${_h}" ] || continue
+        case "${_h}" in
+            2d|2e|5f|7e|3[0-9]|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a])
+                # shellcheck disable=SC2059 # an octal escape built here
+                printf "\\$(printf '%03o' "0x${_h}")" ;;
+            *) printf '%%%s' "$(printf '%s' "${_h}" | tr 'a-f' 'A-F')" ;;
+        esac
+    done
+}
+
+# _db_map <name>: the lookup table of <name> for the driver.
+_db_map() { printf '%s:/etc/postfix/%s-%s.cf' "${DB_DRIVER}" "${DB_DRIVER}" "$1"; }
+
+# _gen_db_cf <name> <query>: /etc/postfix/<driver>-<name>.cf. mysql keeps
+# its TLS setting tls_verify_cert; pgsql has TLS only in a connection URI
+# (sslmode), and with a URI the user, password and dbname settings are
+# ignored, so they go into it.
+_gen_db_cf() {
+    local _file
+    _file="/etc/postfix/${DB_DRIVER}-$1.cf"
+    if [ "${DB_DRIVER}" = pgsql ]; then
+        printf 'hosts = postgresql://%s:%s@%s/%s?sslmode=prefer\nquery = %s\n' \
+            "$(_urlenc "${MYSQL_USER}")" "$(_urlenc "${MYSQL_PASSWORD}")" "${MYSQL_HOST}" \
+            "$(_urlenc "${MYSQL_DBNAME}")" "$2" > "${_file}"
+    else
+        printf 'hosts = %s\nuser = %s\npassword = %s\ndbname = %s\nquery = %s\ntls_verify_cert = no\n' \
+            "${MYSQL_HOST}" "${MYSQL_USER}" "${MYSQL_PASSWORD}" "${MYSQL_DBNAME}" "$2" > "${_file}"
+    fi
     chmod 640 "${_file}"
 }
 
-_gen_mysql_cf /etc/postfix/mysql-domains.cf \
-    "SELECT domain FROM domain WHERE domain='%s' AND active=1"
-_gen_mysql_cf /etc/postfix/mysql-aliases.cf \
-    "SELECT goto FROM alias WHERE address='%s' AND active=1 UNION ALL SELECT goto FROM alias WHERE address='@%d' AND active=1 AND NOT EXISTS (SELECT 1 FROM alias WHERE address='%s' AND active=1)"
-_gen_mysql_cf /etc/postfix/mysql-mailbox.cf \
-    "SELECT username FROM mailbox WHERE username='%s' AND active=1"
+# One text for both databases: active = '1' compares with a numeric and a
+# boolean column alike. Aliases: the alias row of the address, else the
+# mailbox itself, else the catch-all of the domain (#57).
+_gen_db_cf domains \
+    "SELECT domain FROM domain WHERE domain='%s' AND active='1'"
+_gen_db_cf aliases \
+    "SELECT goto FROM alias WHERE address='%s' AND active='1' UNION ALL SELECT username FROM mailbox WHERE username='%s' AND active='1' AND NOT EXISTS (SELECT 1 FROM alias WHERE address='%s' AND active='1') UNION ALL SELECT goto FROM alias WHERE address='@%d' AND active='1' AND NOT EXISTS (SELECT 1 FROM alias WHERE address='%s' AND active='1') AND NOT EXISTS (SELECT 1 FROM mailbox WHERE username='%s' AND active='1')"
+_gen_db_cf mailbox \
+    "SELECT username FROM mailbox WHERE username='%s' AND active='1'"
 
 postconf -e "smtp_tls_security_level = may"
 postconf -e "smtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt"

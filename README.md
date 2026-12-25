@@ -78,10 +78,11 @@ docker run -e RELAY_TYPE=fwd-out ghcr.io/yarilomail/yarilo-postfix:latest
 | `MAIL_HOSTNAME` | `mail.example.com` | SMTP banner hostname |
 | `MAIL_MYNETWORKS` | `127.0.0.0/8` | Trusted networks of this relay: clients that relay-mx and relay-fwd accept without a login, and that skip the policyd hook and the connection limits of relay-mx. The chart gives relay-fwd `fwd.mynetworks` when it is set, and `mail.mynetworks` to the other relays. Do not put node or load-balancer addresses here |
 | `MAIL_DOMAINS` | `$MAIL_DOMAIN` | Space-separated virtual domains |
-| `MYSQL_HOST` | `localhost` | MySQL host |
-| `MYSQL_USER` | `postfix` | MySQL user |
-| `MYSQL_PASSWORD` | — | MySQL password |
-| `MYSQL_DBNAME` | `yarilo` | MySQL database name |
+| `DB_DRIVER` | `mysql` | The user database: `mysql` or `pgsql`, for every lookup of the relay. Another value stops the relay at start |
+| `MYSQL_HOST` | `localhost` | Database host, `host` or `host:port`; for both drivers (the name is kept) |
+| `MYSQL_USER` | `postfix` | Database user, both drivers |
+| `MYSQL_PASSWORD` | — | Database password, both drivers |
+| `MYSQL_DBNAME` | `yarilo` | Database name, both drivers |
 
 ### MX
 
@@ -130,19 +131,31 @@ relay-mx sets connection limits for each client: `smtpd_client_connection_count_
 
 Port 25 is not opened; a TLS secret is required.
 
-## MySQL schema
+## User database
 
-The following tables are read from the yarilo MySQL database:
+The relays read the yarilo user database, MySQL or PostgreSQL (`db.driver`). Each lookup is a file `/etc/postfix/<driver>-<name>.cf` that the relay writes at start; the queries are one text for both databases. `active = '1'` compares with a numeric and a boolean column alike.
+
+| Lookup | File | Relays | Query |
+|:---|:---|:---|:---|
+| domains | `domains` | relay-mx, relay-mta, relay-fwd (with `fwd.lmtpAddr`) | `SELECT domain FROM domain WHERE domain='%s' AND active='1'` |
+| aliases | `aliases` | relay-mx, relay-mta | the alias row of the address, else the mailbox itself, else the catch-all `@domain` row (below) |
+| mailboxes | `mailbox` | relay-mx | `SELECT username FROM mailbox WHERE username='%s' AND active='1'` |
+| senders | `sender-login` | relay-mta | `SELECT username FROM mailbox WHERE username='%u@%d' AND active='1' UNION ALL SELECT goto FROM alias WHERE address='%u@%d' AND active='1'` |
 
 ```sql
--- virtual mailbox domains
-SELECT domain FROM domain WHERE domain='%s' AND active=1
-
--- alias expansion
-SELECT goto FROM alias WHERE address='%s' AND active=1
+-- aliases: a mailbox needs no alias row to itself; an alias row of a
+-- mailbox (a forward) still wins over the mailbox
+SELECT goto FROM alias WHERE address='%s' AND active='1'
+UNION ALL SELECT username FROM mailbox WHERE username='%s' AND active='1'
+  AND NOT EXISTS (SELECT 1 FROM alias WHERE address='%s' AND active='1')
+UNION ALL SELECT goto FROM alias WHERE address='@%d' AND active='1'
+  AND NOT EXISTS (SELECT 1 FROM alias WHERE address='%s' AND active='1')
+  AND NOT EXISTS (SELECT 1 FROM mailbox WHERE username='%s' AND active='1')
 ```
 
-Required tables: `domain (domain, active)`, `alias (address, goto, active)`.
+Required tables: `domain (domain, active)`, `alias (address, goto, active)`, `mailbox (username, active)`. The database user needs `SELECT` on the three.
+
+TLS to the database: MySQL files carry `tls_verify_cert = no`. PostgreSQL has TLS only in a connection URI, so a pgsql file holds `hosts = postgresql://<user>:<password>@<host>/<dbname>?sslmode=prefer`, the user, password and database name percent-encoded; with a URI, Postfix ignores the separate `user`, `password` and `dbname` settings. policyd reads aliases with the same order (its `alias_sql_query`).
 
 ## Helm
 
@@ -173,7 +186,9 @@ helm upgrade --install yarilo-relay helm/ \
 | `yarilo.lmtpHost` | — | yarilo-lmtp hostname |
 | `yarilo.lmtpPort` | `24` | yarilo-lmtp port |
 | `yarilo.saslLoginAddr` | — | yarilo-sasl-login address |
-| `mysql.secretName` | — | Secret with `MYSQL_HOST/USER/PASSWORD/DBNAME` keys |
+| `db.driver` | `mysql` | The user database of every relay: `mysql` or `pgsql`. Another value refuses to render |
+| `mysql.host` | `yarilo-mysql` | Database host, `host` or `host:port`, for both drivers (the name is kept) |
+| `mysql.secretName` | — | Secret with the keys `MYSQL_USER`, `MYSQL_PASSWORD` and `MYSQL_DATABASE`, for both drivers (the names are kept) |
 | `tls.secretName` | — | TLS secret for STARTTLS. relay-mta and relay-fwd listen on 587 with STARTTLS only, so each needs this or its own `mta.tls.secretName` / `fwd.tls.secretName`; without one the chart refuses to render |
 | `tls.certificate.enabled` | `false` | cert-manager writes `tls.secretName` (a `Certificate` of that name) |
 | `tls.certificate.issuerRef.name` / `.kind` | — / `ClusterIssuer` | Issuer of that certificate |
@@ -287,18 +302,19 @@ One release of srs-milter ([yarilomail/srs-milter](https://github.com/yarilomail
 - **Reverse**, on 25: relay-fwd-out is the SRS domain's MX, on an address of its own (Service `relay-fwd-out-srs`). That listener takes the SRS domain itself and nothing else: a regexp access table (`srs-recipients.regexp`) passes only `@<SRS domain>` and refuses every other recipient with 550, `localhost` and the domain's subdomains included; no `permit_mynetworks`, no login. It runs srs-milter alone, which refuses at RCPT every address it does not turn back (not SRS, forged, malformed, expired, over its reply limit) and replaces the rest with the original sender at the end of the message.
 - `default_action=tempfail` on both: while srs-milter does not answer, forwards and mail to the SRS domain wait; nothing else passes through it. The domain without the milter, or the milter without the domain, refuses to render and stops relay-fwd-out at start.
 
-### MySQL secret
+### Database secret
+
+The chart reads the keys `MYSQL_USER`, `MYSQL_PASSWORD` and `MYSQL_DATABASE`, for MySQL and PostgreSQL alike; the host is `mysql.host`. Give the password from a file, not on the command line:
 
 ```sh
 kubectl create secret generic yarilo-postfix-mysql \
-  --from-literal=MYSQL_HOST=yarilo-mysql \
   --from-literal=MYSQL_USER=yarilo \
-  --from-literal=MYSQL_PASSWORD=<password> \
-  --from-literal=MYSQL_DBNAME=yarilo \
+  --from-file=MYSQL_PASSWORD=./db-password \
+  --from-literal=MYSQL_DATABASE=yarilo \
   -n yarilo-relay
 ```
 
-`test/render.sh` (run in CI after `helm lint`) checks which DKIM signer each relay renders with, relay-fwd-out's milter order and its SRS listener on 25, and which ports each NetworkPolicy opens to whom.
+`test/render.sh` (run in CI after `helm lint`) checks which DKIM signer each relay renders with, relay-fwd-out's milter order and its SRS listener on 25, which ports each NetworkPolicy opens to whom, and the database lookup files each relay writes for MySQL and PostgreSQL.
 
 ## Release
 
