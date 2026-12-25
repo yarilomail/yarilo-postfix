@@ -52,6 +52,10 @@ dkimMilter:
 mx:
   enabled: true
   rblRestrictions: ""
+  ## Hourly receive limits; policyd runs in this namespace. The hook is last,
+  ## after reject_unlisted_recipient; a client in mynetworks skips it.
+  policyd:
+    addr: "policyd:12341"
   # Both listeners, because the smoketest reads both ways a fronted address can
   # arrive; 25 stays the plain MX.
   clientAddress:
