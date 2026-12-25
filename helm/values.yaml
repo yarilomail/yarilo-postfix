@@ -110,6 +110,10 @@ mta:
 
 fwd:
   enabled: false
+  # Trusted networks of relay-fwd alone, in place of mail.mynetworks: clients
+  # in them hand mail to relay-fwd without a login. Empty takes
+  # mail.mynetworks. The other relays keep mail.mynetworks.
+  mynetworks: ""
   lmtpAddr: ""
   saslUser: ""
   saslSecretName: ""

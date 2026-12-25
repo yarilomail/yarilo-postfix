@@ -108,6 +108,9 @@ mta:
 
 fwd:
   enabled: true
+  ## relay-fwd alone trusts the pod network: yarilo's Sieve sender hands its
+  ## mail over from there. mail.mynetworks stays loopback for the other relays.
+  mynetworks: "127.0.0.0/8 10.1.0.0/16"
   lmtpAddr: "yarilo-lmtp-login.yarilo-sb.svc.cluster.local:24"
   saslUser: "sieve_relay"
   saslSecretName: "fwd-sasl-secret"

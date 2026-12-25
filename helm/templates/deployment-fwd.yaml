@@ -36,7 +36,7 @@ spec:
             - name: MAIL_HOSTNAME
               value: {{ .Values.mail.hostname | quote }}
             - name: MAIL_MYNETWORKS
-              value: {{ .Values.mail.mynetworks | quote }}
+              value: {{ .Values.fwd.mynetworks | default .Values.mail.mynetworks | quote }}
             - name: MAIL_DOMAINS
               value: {{ include "yarilo-postfix.mailDomains" . | quote }}
             - name: RSPAMD_ADDR
