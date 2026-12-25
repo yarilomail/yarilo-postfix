@@ -52,7 +52,7 @@ dkimMilter:
 mx:
   enabled: true
   rblRestrictions: ""
-  ## Hourly receive limits; policyd runs in this namespace. The hook is last,
+  ## Receive limits in policyd's window; policyd runs in this namespace. The hook is last,
   ## after reject_unlisted_recipient; a client in mynetworks skips it.
   policyd:
     addr: "policyd:12341"
@@ -81,7 +81,7 @@ mta:
   ## Sender check before the signer; the milter runs in this namespace.
   mailfromMilter:
     addr: "mailfrom-milter:10031"
-  ## Hourly send limits; policyd runs in this namespace. relay-mx gets its
+  ## Send limits in policyd's window; policyd runs in this namespace. relay-mx gets its
   ## hook after accept.sh and the failure check on relay-mta.
   policyd:
     addr: "policyd:12341"

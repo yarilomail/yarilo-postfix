@@ -40,7 +40,7 @@ postconf -e "header_checks = regexp:/etc/postfix/own-auth-results.regexp"
 # Not inside an attached message: its header is one the MX wrote for real.
 postconf -e "nested_header_checks ="
 
-# policyd: hourly send limits of a login. Off while POLICYD_ADDR is empty.
+# policyd: send limits of a login in policyd's window (limit_window). Off while POLICYD_ADDR is empty.
 # DUNNO on a timeout or a refused connection: mail goes on when policyd is down.
 # RCPT refuses a login over its limit; END-OF-MESSAGE counts the recipients.
 if [ -n "${POLICYD_ADDR}" ]; then

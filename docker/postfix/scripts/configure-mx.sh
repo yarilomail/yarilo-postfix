@@ -25,7 +25,7 @@ RCPT_RESTRICTIONS="permit_mynetworks, reject_non_fqdn_recipient, reject_unknown_
 if [ -n "${RBL_RESTRICTIONS}" ]; then
     RCPT_RESTRICTIONS="${RCPT_RESTRICTIONS}, ${RBL_RESTRICTIONS}"
 fi
-# policyd: hourly receive limits of a mailbox. Off while POLICYD_ADDR is empty.
+# policyd: receive limits of a mailbox in policyd's window (limit_window). Off while POLICYD_ADDR is empty.
 # Last, after reject_unlisted_recipient: only a recipient that exists and passed
 # the RBL is counted. DUNNO on a timeout: mail goes on when policyd is down.
 if [ -n "${POLICYD_ADDR:-}" ]; then
