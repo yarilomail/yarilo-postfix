@@ -110,6 +110,11 @@ mta:
 
 fwd:
   enabled: false
+  # Trusted networks of relay-fwd alone, in place of mail.mynetworks: clients
+  # in them hand mail to relay-fwd without a login. yarilo's Sieve sender has
+  # no password by default, so its pod network must be here. Empty takes
+  # mail.mynetworks. The other relays keep mail.mynetworks.
+  mynetworks: "127.0.0.0/8 10.0.0.0/8"
   lmtpAddr: ""
   saslUser: ""
   saslSecretName: ""

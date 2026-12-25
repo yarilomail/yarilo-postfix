@@ -245,4 +245,32 @@ want "xclient: 10024 trusts the stand pod network" "$(mx_xclient 10024 "$(envvar
 want "xclient: no hosts falls back to mynetworks" "$(mx_xclient 10024 "")" \
   '10024/inet=10024 inet n - n - - smtpd -o smtpd_authorized_xclient_hosts=$mynetworks'
 
+# relay-fwd alone has trusted networks of its own: on the stand the pod
+# network, from which yarilo's Sieve sender hands over mail without a login.
+want "fwd mynetworks: stand relay-fwd trusts loopback and the pod network" "$(envvar relay-fwd MAIL_MYNETWORKS "${sb[@]}")" "127.0.0.0/8 10.1.0.0/16"
+want "fwd mynetworks: chart default is loopback and 10.0.0.0/8" "$(envvar relay-fwd MAIL_MYNETWORKS)" "127.0.0.0/8 10.0.0.0/8"
+want "fwd mynetworks: chart default relay-mx stays loopback" "$(envvar relay-mx MAIL_MYNETWORKS --set mx.enabled=true)" 127.0.0.0/8
+want "fwd mynetworks: empty takes mail.mynetworks" "$(envvar relay-fwd MAIL_MYNETWORKS --set fwd.mynetworks= --set mail.mynetworks=192.0.2.0/24)" 192.0.2.0/24
+for r in relay-mx relay-mta relay-fwd-out; do
+  want "fwd mynetworks: stand $r keeps loopback" "$(envvar $r MAIL_MYNETWORKS "${sb[@]}")" 127.0.0.0/8
+done
+
+# fwd_submission <SASL_USER>: the submission entry relay-fwd writes to master.cf.
+fwd_submission() {
+  ( postconf() { :; }; _sasldb_user() { :; }
+    sed -n '/^if \[ -f "\/run\/postfix\/tls\/tls.crt" \]; then/,/^fi$/p' docker/postfix/scripts/configure-fwd.sh \
+      | sed -e 's|^if \[ -f "/run/postfix/tls/tls.crt" \]; then|if true; then|' -e "s|/etc/postfix/master.cf|$tmp/fwd-master.cf|" > "$tmp/f.sh"
+    : > "$tmp/fwd-master.cf"
+    SASL_USER="$1" SASL_PASSWORD="${1:+p}"; . "$tmp/f.sh"
+    cat "$tmp/fwd-master.cf" )
+}
+want "fwd 587 with a login: the recipient list lets the login through" \
+  "$(fwd_submission sieve_relay | grep -o 'smtpd_recipient_restrictions=[^ ]*')" \
+  "smtpd_recipient_restrictions=permit_mynetworks,permit_sasl_authenticated,reject_unauth_destination"
+want "fwd 587 with a login: the relay list lets the login through" \
+  "$(fwd_submission sieve_relay | grep -o 'smtpd_relay_restrictions=[^ ]*')" \
+  "smtpd_relay_restrictions=permit_mynetworks,permit_sasl_authenticated,reject"
+want "fwd 587 without a login: mynetworks only" \
+  "$(fwd_submission "" | grep -o 'smtpd_relay_restrictions=[^ ]*')" "smtpd_relay_restrictions=permit_mynetworks,reject"
+
 [ "$fails" -eq 0 ] || { echo "$fails render check(s) failed"; exit 1; }

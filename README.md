@@ -76,7 +76,7 @@ docker run -e RELAY_TYPE=fwd-out ghcr.io/yarilomail/yarilo-postfix:latest
 |:---|:---|:---|
 | `MAIL_DOMAIN` | `example.com` | Primary domain |
 | `MAIL_HOSTNAME` | `mail.example.com` | SMTP banner hostname |
-| `MAIL_MYNETWORKS` | `127.0.0.0/8` | Trusted networks: clients that relay-mx and relay-fwd accept without a login, and that skip the policyd hook and the connection limits of relay-mx. Do not put node or load-balancer addresses here |
+| `MAIL_MYNETWORKS` | `127.0.0.0/8` | Trusted networks of this relay: clients that relay-mx and relay-fwd accept without a login, and that skip the policyd hook and the connection limits of relay-mx. The chart gives relay-fwd `fwd.mynetworks` when it is set, and `mail.mynetworks` to the other relays. Do not put node or load-balancer addresses here |
 | `MAIL_DOMAINS` | `$MAIL_DOMAIN` | Space-separated virtual domains |
 | `MYSQL_HOST` | `localhost` | MySQL host |
 | `MYSQL_USER` | `postfix` | MySQL user |
@@ -160,6 +160,7 @@ helm upgrade --install yarilo-relay helm/ \
 | `mx.enabled` | `false` | Enable MX deployment |
 | `mta.enabled` | `false` | Enable MTA deployment |
 | `fwd.enabled` | `false` | Enable FWD deployment |
+| `fwd.mynetworks` | `127.0.0.0/8 10.0.0.0/8` | Trusted networks of relay-fwd alone, in place of `mail.mynetworks`: clients in them hand mail to relay-fwd on 587 without a login. yarilo's Sieve sender has no login by default, so the pod network of yarilo must be here (or set `fwd.saslUser` and the same password in yarilo). Empty takes `mail.mynetworks`. relay-mx, relay-mta and relay-fwd-out keep `mail.mynetworks` |
 | `fwdOut.srsMilter.addr`, `fwdOut.srsMilter.domain` | --- | srs-milter ([yarilomail/srs-milter](https://github.com/yarilomail/srs-milter), mode `both`), e.g. `srs-milter-fwd:8894`, and the SRS domain (arc-milter's `sealDomain`); together or not at all |
 | `fwdOut.srsMilter.service.*` | `LoadBalancer`, `externalTrafficPolicy: Local` | Service `relay-fwd-out-srs` for 25, the SRS domain's MX; `loadBalancerIP` is the address its MX record names |
 | `fwdOut.enabled` | `false` | Deploy relay-fwd-out; needs `fwd.enabled`, `fwd.tls.secretName`, `fwdOut.saslUser`, `fwdOut.saslSecretName` and `fwdOut.tls.secretName`. `fwd.dkimMilter.addr` beside it refuses to render |

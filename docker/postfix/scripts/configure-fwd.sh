@@ -70,8 +70,12 @@ if [ -f "/run/postfix/tls/tls.crt" ]; then
     if [ -n "${SASL_USER}" ] && [ -n "${SASL_PASSWORD}" ]; then
         _sasldb_user "${SASL_USER}" "${SASL_PASSWORD}"
         postconf -e "smtpd_sasl_auth_enable = yes"
+        # Both lists let a logged-in client through: the recipient list of
+        # main.cf has no permit_sasl_authenticated, and a client outside
+        # mynetworks would get "Relay access denied" there after its login.
         _sasl_opts="  -o smtpd_sasl_auth_enable=yes
-  -o smtpd_relay_restrictions=permit_mynetworks,permit_sasl_authenticated,reject"
+  -o smtpd_relay_restrictions=permit_mynetworks,permit_sasl_authenticated,reject
+  -o smtpd_recipient_restrictions=permit_mynetworks,permit_sasl_authenticated,reject_unauth_destination"
     fi
 
     cat >> /etc/postfix/master.cf << EOF
