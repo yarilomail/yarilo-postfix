@@ -56,7 +56,8 @@ postconf -e "non_smtpd_milters ="
 _sasldb_user "${SASL_USER}" "${SASL_PASSWORD}"
 
 # relay-fwd is the only client, so the per-client limit bounds all forwarded
-# mail; it sits in mynetworks, which anvil exempts by default.
+# mail. The exception list is emptied, so the limit applies also when
+# mynetworks holds the address of relay-fwd.
 if [ "${RATE_LIMIT}" -gt 0 ]; then
     postconf -e "smtpd_client_message_rate_limit = ${RATE_LIMIT}"
     postconf -e "smtpd_client_event_limit_exceptions ="
