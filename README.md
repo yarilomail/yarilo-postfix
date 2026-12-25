@@ -76,7 +76,7 @@ docker run -e RELAY_TYPE=fwd-out ghcr.io/yarilomail/yarilo-postfix:latest
 |:---|:---|:---|
 | `MAIL_DOMAIN` | `example.com` | Primary domain |
 | `MAIL_HOSTNAME` | `mail.example.com` | SMTP banner hostname |
-| `MAIL_MYNETWORKS` | `127.0.0.0/8 10.0.0.0/8` | Trusted networks |
+| `MAIL_MYNETWORKS` | `127.0.0.0/8` | Trusted networks: clients that relay-mx and relay-fwd accept without a login, and that skip the policyd hook and the connection limits of relay-mx. Do not put node or load-balancer addresses here |
 | `MAIL_DOMAINS` | `$MAIL_DOMAIN` | Space-separated virtual domains |
 | `MYSQL_HOST` | `localhost` | MySQL host |
 | `MYSQL_USER` | `postfix` | MySQL user |
@@ -91,6 +91,8 @@ docker run -e RELAY_TYPE=fwd-out ghcr.io/yarilomail/yarilo-postfix:latest
 | `LMTP_PORT` | `24` | yarilo-lmtp port |
 | `RSPAMD_ADDR` | `localhost:11332` | rspamd milter address |
 | `RBL_RESTRICTIONS` | — | Extra `smtpd_recipient_restrictions` entries |
+
+relay-mx sets connection limits for each client: `smtpd_client_connection_count_limit = 50`, `smtpd_client_connection_rate_limit = 30` and `smtpd_client_message_rate_limit = 100`. These limits do not apply to a client in `MAIL_MYNETWORKS`, because Postfix exempts `$mynetworks` through `smtpd_client_event_limit_exceptions`. The policyd hook also does not apply to such a client, because `permit_mynetworks` comes before it.
 
 ### MTA
 
@@ -186,6 +188,7 @@ helm upgrade --install yarilo-relay helm/ \
 | `mta.mailfromMilter.addr` | --- | mailfrom-milter as `host:port`, e.g. `mailfrom-milter:10031` ([yarilomail/mailfrom-milter](https://github.com/yarilomail/mailfrom-milter)), added to `relay-mta` only (`MAILFROM_MILTER_ADDR`) between rspamd and the signer with `default_action=tempfail`: an authenticated message whose `MAIL FROM` domain is not the login's, or whose `From:` domain is not the `MAIL FROM` domain, is refused before it is signed |
 | `fwd.dkimMilter.addr` | --- | `relay-fwd`'s DKIM signer in place of `dkimMilter.addr`, e.g. `dkim-milter-fwd:8891`, the dkim-milter release with `SIGN_DOMAIN` that signs forwarded mail with the forwarder's domain; empty takes `dkimMilter.addr`. |
 | `mx.rblRestrictions` | — | Extra Postfix RBL restriction entries |
+| `mx.clientAddress.xclientHosts` | `mail.mynetworks` | The clients that may send XCLIENT on `mx.clientAddress.xclientPort` (`smtpd_authorized_xclient_hosts`). With `mail.mynetworks` on loopback only, set the pod network of the clients here |
 | `mx.clientAddress.from` | `[]` | With `networkPolicy.enabled`: the pods that dial `mx.clientAddress.xclientPort` and `.proxyPort`, as NetworkPolicy peers; a set port with no peer refuses to render |
 | `networkPolicy.enabled` | `false` | One ingress NetworkPolicy per relay pod, see [NetworkPolicy](#networkpolicy) |
 | `networkPolicy.submissionFrom` | `[]` | The pods that dial relay-mta:587 (yarilo's Submission and JMAP sending) |

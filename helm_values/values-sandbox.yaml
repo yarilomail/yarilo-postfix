@@ -7,7 +7,7 @@ image:
 mail:
   domain: d00001.test
   hostname: relay.d00001.test
-  mynetworks: "127.0.0.0/8 10.0.0.0/8 10.1.0.0/16"
+  mynetworks: "127.0.0.0/8"
 
 yarilo:
   saslLoginAddr: "yarilo-sasl-login.yarilo-sb.svc.cluster.local:12345"
@@ -61,6 +61,9 @@ mx:
   clientAddress:
     xclientPort: 10024
     proxyPort: 10025
+    # mail.mynetworks is loopback only, so the pod network is named here: the
+    # smoketest pods may send XCLIENT, nothing else is trusted.
+    xclientHosts: "10.1.0.0/16"
     # Only the smoketest Job dials them; relay-mx logs show no other client.
     from:
       - namespaceSelector:

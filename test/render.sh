@@ -225,4 +225,24 @@ want "policyd: relay-mx last, after the RBL and reject_unlisted_recipient" "$(mx
 want "policyd: relay-mx without RBL" "$(mx_rcpt policyd:12341 "")" \
   "permit_mynetworks, reject_non_fqdn_recipient, reject_unknown_recipient_domain, reject_unauth_destination, reject_unlisted_recipient, check_policy_service { inet:policyd:12341, timeout=10s, default_action=DUNNO, policy_context=receive }"
 
+# mynetworks: loopback only by default and on the stand; the stand names the
+# pod network for XCLIENT on 10024 instead.
+sb=(-f helm_values/values-sandbox.yaml)
+want "mynetworks: chart default is loopback only" "$(envvar relay-mx MAIL_MYNETWORKS --set mx.enabled=true)" 127.0.0.0/8
+want "mynetworks: script default is loopback only" "$(sed -n 's/^MAIL_MYNETWORKS="${MAIL_MYNETWORKS:-\(.*\)}"$/\1/p' docker/postfix/scripts/common.sh)" 127.0.0.0/8
+want "mynetworks: stand relay-mx has no 10. network" "$(envvar relay-mx MAIL_MYNETWORKS "${sb[@]}" | grep -c '10\.' || true)" 0
+want "mynetworks: stand relay-mx is loopback only" "$(envvar relay-mx MAIL_MYNETWORKS "${sb[@]}")" 127.0.0.0/8
+want "xclient: stand relay-mx hosts" "$(envvar relay-mx MX_XCLIENT_HOSTS "${sb[@]}")" 10.1.0.0/16
+want "xclient: no hosts set, no variable" "$(envvar relay-mx MX_XCLIENT_HOSTS --set mx.enabled=true --set mx.clientAddress.xclientPort=10024)" none
+# mx_xclient <MX_XCLIENT_PORT> <MX_XCLIENT_HOSTS>: the master.cf entry relay-mx writes for that port.
+mx_xclient() {
+  ( postconf() { [ "$1" = -M ] && echo "$2"; }
+    sed -n '/^if \[ -n "${MX_XCLIENT_PORT:-}" \]; then/,/^fi$/p' docker/postfix/scripts/configure-mx.sh > "$tmp/x.sh"
+    MX_XCLIENT_PORT="$1" MX_XCLIENT_HOSTS="$2"; . "$tmp/x.sh" )
+}
+want "xclient: 10024 trusts the stand pod network" "$(mx_xclient 10024 "$(envvar relay-mx MX_XCLIENT_HOSTS "${sb[@]}")")" \
+  '10024/inet=10024 inet n - n - - smtpd -o smtpd_authorized_xclient_hosts=10.1.0.0/16'
+want "xclient: no hosts falls back to mynetworks" "$(mx_xclient 10024 "")" \
+  '10024/inet=10024 inet n - n - - smtpd -o smtpd_authorized_xclient_hosts=$mynetworks'
+
 [ "$fails" -eq 0 ] || { echo "$fails render check(s) failed"; exit 1; }

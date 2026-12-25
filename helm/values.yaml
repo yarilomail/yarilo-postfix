@@ -11,7 +11,11 @@ image:
 mail:
   domain: example.com
   hostname: mail.example.com
-  mynetworks: "127.0.0.0/8 10.0.0.0/8"
+  # Clients that relay-mx, relay-fwd and the rspamd checks trust without a
+  # login. Keep it to loopback: a node or load-balancer address in this list
+  # makes all mail that comes through it trusted, and the connection limits of
+  # relay-mx do not apply to it.
+  mynetworks: "127.0.0.0/8"
   # Additional virtual domains beyond mail.domain (space-separated).
   extraDomains: ""
 
