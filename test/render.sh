@@ -286,6 +286,7 @@ want "db.driver: the Secret keys keep their names" \
 refuses "db.driver: an unknown driver refuses to render" 'db.driver "oracle": want mysql or pgsql' --set db.driver=oracle
 
 # db_files <driver>: the lookup files common.sh and configure-mta.sh write,
+# the same plain settings for both drivers, tls_verify_cert for mysql only,
 # one "name|content" line each, the newlines of a file as " ; ".
 db_files() {
   ( postconf() { :; }; chmod() { :; }
@@ -304,7 +305,7 @@ q_sender="SELECT username FROM mailbox WHERE username='%u@%d' AND active='1' UNI
 mysql_files=$(db_files mysql)
 pgsql_files=$(db_files pgsql)
 my="hosts = db.test:5432 ; user = u ; password = p@ss:w/rd%1 x ; dbname = mail"
-pg="hosts = postgresql://u:p%40ss%3Aw%2Frd%251%20x@db.test:5432/mail?sslmode=prefer"
+pg="$my"
 for n in domains aliases mailbox sender-login; do
   case $n in domains) q=$q_domains ;; aliases) q=$q_aliases ;; mailbox) q=$q_mailbox ;; sender-login) q=$q_sender ;; esac
   want "db file mysql-$n.cf" "$(printf '%s\n' "$mysql_files" | grep "^mysql-$n.cf|")" "mysql-$n.cf|$my ; query = $q ; tls_verify_cert = no"

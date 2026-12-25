@@ -31,37 +31,21 @@ case "${DB_DRIVER}" in
     *) echo "FATAL: DB_DRIVER=${DB_DRIVER}: want mysql or pgsql" >&2; exit 1 ;;
 esac
 
-# _urlenc <text>: percent-encoding for a PostgreSQL connection URI; only the
-# unreserved characters stay as they are.
-_urlenc() {
-    printf '%s' "$1" | od -An -v -tx1 | tr -s ' ' '\n' | while read -r _h; do
-        [ -n "${_h}" ] || continue
-        case "${_h}" in
-            2d|2e|5f|7e|3[0-9]|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a])
-                # shellcheck disable=SC2059 # an octal escape built here
-                printf "\\$(printf '%03o' "0x${_h}")" ;;
-            *) printf '%%%s' "$(printf '%s' "${_h}" | tr 'a-f' 'A-F')" ;;
-        esac
-    done
-}
-
 # _db_map <name>: the lookup table of <name> for the driver.
 _db_map() { printf '%s:/etc/postfix/%s-%s.cf' "${DB_DRIVER}" "${DB_DRIVER}" "$1"; }
 
-# _gen_db_cf <name> <query>: /etc/postfix/<driver>-<name>.cf. mysql keeps
-# its TLS setting tls_verify_cert; pgsql has TLS only in a connection URI
-# (sslmode), and with a URI the user, password and dbname settings are
-# ignored, so they go into it.
+# _gen_db_cf <name> <query>: /etc/postfix/<driver>-<name>.cf, the same
+# settings for both drivers. mysql adds its TLS setting tls_verify_cert.
+# pgsql has no TLS setting of its own: the client takes TLS when the server
+# offers it (sslmode prefer of libpq), with these plain settings as with a
+# connection URI.
 _gen_db_cf() {
     local _file
     _file="/etc/postfix/${DB_DRIVER}-$1.cf"
-    if [ "${DB_DRIVER}" = pgsql ]; then
-        printf 'hosts = postgresql://%s:%s@%s/%s?sslmode=prefer\nquery = %s\n' \
-            "$(_urlenc "${MYSQL_USER}")" "$(_urlenc "${MYSQL_PASSWORD}")" "${MYSQL_HOST}" \
-            "$(_urlenc "${MYSQL_DBNAME}")" "$2" > "${_file}"
-    else
-        printf 'hosts = %s\nuser = %s\npassword = %s\ndbname = %s\nquery = %s\ntls_verify_cert = no\n' \
-            "${MYSQL_HOST}" "${MYSQL_USER}" "${MYSQL_PASSWORD}" "${MYSQL_DBNAME}" "$2" > "${_file}"
+    printf 'hosts = %s\nuser = %s\npassword = %s\ndbname = %s\nquery = %s\n' \
+        "${MYSQL_HOST}" "${MYSQL_USER}" "${MYSQL_PASSWORD}" "${MYSQL_DBNAME}" "$2" > "${_file}"
+    if [ "${DB_DRIVER}" = mysql ]; then
+        printf 'tls_verify_cert = no\n' >> "${_file}"
     fi
     chmod 640 "${_file}"
 }

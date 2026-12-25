@@ -155,7 +155,7 @@ UNION ALL SELECT goto FROM alias WHERE address='@%d' AND active='1'
 
 Required tables: `domain (domain, active)`, `alias (address, goto, active)`, `mailbox (username, active)`. The database user needs `SELECT` on the three.
 
-TLS to the database: MySQL files carry `tls_verify_cert = no`. PostgreSQL has TLS only in a connection URI, so a pgsql file holds `hosts = postgresql://<user>:<password>@<host>/<dbname>?sslmode=prefer`, the user, password and database name percent-encoded; with a URI, Postfix ignores the separate `user`, `password` and `dbname` settings. policyd reads aliases with the same order (its `alias_sql_query`).
+Both drivers get the same settings in their files: `hosts`, `user`, `password`, `dbname`, `query`. TLS to the database: MySQL files add `tls_verify_cert = no`. The pgsql client has no TLS setting of its own and takes TLS when the server offers it (`sslmode=prefer` of libpq). policyd reads aliases with the same order (its `alias_sql_query`).
 
 ## Helm
 
