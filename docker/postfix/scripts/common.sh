@@ -19,25 +19,46 @@ postconf -e "maillog_file = /dev/stdout"
 postconf -e "mynetworks = ${MAIL_MYNETWORKS}"
 postconf -e "smtpd_banner = \$myhostname ESMTP"
 
+# The user database: DB_DRIVER mysql (default) or pgsql. The MYSQL_* names
+# serve both drivers; they keep their names for the Secrets that exist.
+DB_DRIVER="${DB_DRIVER:-mysql}"
 MYSQL_HOST="${MYSQL_HOST:-localhost}"
 MYSQL_USER="${MYSQL_USER:-postfix}"
 MYSQL_PASSWORD="${MYSQL_PASSWORD:-}"
 MYSQL_DBNAME="${MYSQL_DBNAME:-yarilo}"
+case "${DB_DRIVER}" in
+    mysql|pgsql) ;;
+    *) echo "FATAL: DB_DRIVER=${DB_DRIVER}: want mysql or pgsql" >&2; exit 1 ;;
+esac
 
-_gen_mysql_cf() {
-    local _file="$1" _query="$2"
-    printf 'hosts = %s\nuser = %s\npassword = %s\ndbname = %s\nquery = %s\ntls_verify_cert = no\n' \
-        "${MYSQL_HOST}" "${MYSQL_USER}" "${MYSQL_PASSWORD}" "${MYSQL_DBNAME}" "${_query}" \
-        > "${_file}"
+# _db_map <name>: the lookup table of <name> for the driver.
+_db_map() { printf '%s:/etc/postfix/%s-%s.cf' "${DB_DRIVER}" "${DB_DRIVER}" "$1"; }
+
+# _gen_db_cf <name> <query>: /etc/postfix/<driver>-<name>.cf, the same
+# settings for both drivers. mysql adds its TLS setting tls_verify_cert.
+# pgsql has no TLS setting of its own: the client takes TLS when the server
+# offers it (sslmode prefer of libpq), with these plain settings as with a
+# connection URI.
+_gen_db_cf() {
+    local _file
+    _file="/etc/postfix/${DB_DRIVER}-$1.cf"
+    printf 'hosts = %s\nuser = %s\npassword = %s\ndbname = %s\nquery = %s\n' \
+        "${MYSQL_HOST}" "${MYSQL_USER}" "${MYSQL_PASSWORD}" "${MYSQL_DBNAME}" "$2" > "${_file}"
+    if [ "${DB_DRIVER}" = mysql ]; then
+        printf 'tls_verify_cert = no\n' >> "${_file}"
+    fi
     chmod 640 "${_file}"
 }
 
-_gen_mysql_cf /etc/postfix/mysql-domains.cf \
-    "SELECT domain FROM domain WHERE domain='%s' AND active=1"
-_gen_mysql_cf /etc/postfix/mysql-aliases.cf \
-    "SELECT goto FROM alias WHERE address='%s' AND active=1 UNION ALL SELECT goto FROM alias WHERE address='@%d' AND active=1 AND NOT EXISTS (SELECT 1 FROM alias WHERE address='%s' AND active=1)"
-_gen_mysql_cf /etc/postfix/mysql-mailbox.cf \
-    "SELECT username FROM mailbox WHERE username='%s' AND active=1"
+# One text for both databases: active = '1' compares with a numeric and a
+# boolean column alike. Aliases: the alias row of the address, else the
+# mailbox itself, else the catch-all of the domain (#57).
+_gen_db_cf domains \
+    "SELECT domain FROM domain WHERE domain='%s' AND active='1'"
+_gen_db_cf aliases \
+    "SELECT goto FROM alias WHERE address='%s' AND active='1' UNION ALL SELECT username FROM mailbox WHERE username='%s' AND active='1' AND NOT EXISTS (SELECT 1 FROM alias WHERE address='%s' AND active='1') UNION ALL SELECT goto FROM alias WHERE address='@%d' AND active='1' AND NOT EXISTS (SELECT 1 FROM alias WHERE address='%s' AND active='1') AND NOT EXISTS (SELECT 1 FROM mailbox WHERE username='%s' AND active='1')"
+_gen_db_cf mailbox \
+    "SELECT username FROM mailbox WHERE username='%s' AND active='1'"
 
 postconf -e "smtp_tls_security_level = may"
 postconf -e "smtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt"

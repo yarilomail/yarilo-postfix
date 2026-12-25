@@ -10,9 +10,16 @@ Mail domains: mail.domain + extraDomains (if set).
 {{- end -}}
 
 {{/*
-MySQL env vars from secret.
+The user database: the driver, and the MySQL env vars from the secret.
+The MYSQL_* names serve both drivers.
 */}}
 {{- define "yarilo-postfix.mysqlEnv" -}}
+{{- $driver := .db.driver | default "mysql" }}
+{{- if not (has $driver (list "mysql" "pgsql")) }}
+{{- fail (printf "db.driver %q: want mysql or pgsql" $driver) }}
+{{- end }}
+- name: DB_DRIVER
+  value: {{ $driver | quote }}
 - name: MYSQL_HOST
   value: {{ .mysql.host | quote }}
 {{- if .mysql.secretName }}

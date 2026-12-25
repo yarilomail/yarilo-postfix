@@ -129,7 +129,7 @@ want "arc-milter not on relay-mta" "$(envvar relay-mta ARC_MILTER_ADDR "${out[@]
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 fwdout_milters() {
   ( postconf() { case "$2" in smtpd_milters\ =*) echo "${2#smtpd_milters = }" ;; esac; }
-    _gen_mysql_cf() { :; }; _sasldb_user() { :; }
+    _gen_db_cf() { :; }; _sasldb_user() { :; }
     sed -n '/^_milters=""/,/^postconf -e "smtpd_milters/p' docker/postfix/scripts/configure-fwd-out.sh > "$tmp/m.sh"
     DKIM_MILTER_ADDR="$1" ARC_MILTER_ADDR="$2" SRS_MILTER_ADDR="${3:-}"; . "$tmp/m.sh" )
 }
@@ -272,5 +272,66 @@ want "fwd 587 with a login: the relay list lets the login through" \
   "smtpd_relay_restrictions=permit_mynetworks,permit_sasl_authenticated,reject"
 want "fwd 587 without a login: mynetworks only" \
   "$(fwd_submission "" | grep -o 'smtpd_relay_restrictions=[^ ]*')" "smtpd_relay_restrictions=permit_mynetworks,reject"
+
+# The user database: db.driver reaches every relay that reads it.
+for r in relay-mx relay-mta relay-fwd; do
+  want "db.driver: $r is mysql by default" "$(envvar $r DB_DRIVER --set mx.enabled=true)" mysql
+  want "db.driver: $r takes pgsql" "$(envvar $r DB_DRIVER --set mx.enabled=true --set db.driver=pgsql)" pgsql
+done
+want "db.driver: the stand is mysql" "$(envvar relay-mx DB_DRIVER "${sb[@]}")" mysql
+want "db.driver: mysql.host keeps its name" "$(envvar relay-mx MYSQL_HOST --set mx.enabled=true --set db.driver=pgsql --set mysql.host=pg.db:5432)" pg.db:5432
+want "db.driver: the Secret keys keep their names" \
+  "$(helm template t helm/ "${base[@]}" --set mysql.secretName=s --set db.driver=pgsql | grep -oE 'key: MYSQL_[A-Z]+' | sort -u | tr '\n' ' ')" \
+  "key: MYSQL_DATABASE key: MYSQL_PASSWORD key: MYSQL_USER "
+refuses "db.driver: an unknown driver refuses to render" 'db.driver "oracle": want mysql or pgsql' --set db.driver=oracle
+
+# db_files <driver>: the lookup files common.sh and configure-mta.sh write,
+# the same plain settings for both drivers, tls_verify_cert for mysql only,
+# one "name|content" line each, the newlines of a file as " ; ".
+db_files() {
+  ( postconf() { :; }; chmod() { :; }
+    d="$tmp/db-$1"; rm -rf "$d"; mkdir -p "$d"
+    { sed -n '/^# The user database: DB_DRIVER/,/^    "SELECT username FROM mailbox WHERE username=.%s. AND active=.1."$/p' docker/postfix/scripts/common.sh
+      sed -n '/^_gen_db_cf sender-login/,/active=.1."$/p' docker/postfix/scripts/configure-mta.sh
+    } | sed "s|/etc/postfix/|$d/|g" > "$tmp/db.sh"
+    DB_DRIVER="$1" MYSQL_HOST="db.test:5432" MYSQL_USER="u" MYSQL_PASSWORD="p@ss:w/rd%1 x" MYSQL_DBNAME="mail"
+    . "$tmp/db.sh"
+    for f in "$d"/*.cf; do printf '%s|%s\n' "$(basename "$f")" "$(awk 'NR > 1 {printf " ; "} {printf "%s", $0}' "$f")"; done )
+}
+q_domains="SELECT domain FROM domain WHERE domain='%s' AND active='1'"
+q_aliases="SELECT goto FROM alias WHERE address='%s' AND active='1' UNION ALL SELECT username FROM mailbox WHERE username='%s' AND active='1' AND NOT EXISTS (SELECT 1 FROM alias WHERE address='%s' AND active='1') UNION ALL SELECT goto FROM alias WHERE address='@%d' AND active='1' AND NOT EXISTS (SELECT 1 FROM alias WHERE address='%s' AND active='1') AND NOT EXISTS (SELECT 1 FROM mailbox WHERE username='%s' AND active='1')"
+q_mailbox="SELECT username FROM mailbox WHERE username='%s' AND active='1'"
+q_sender="SELECT username FROM mailbox WHERE username='%u@%d' AND active='1' UNION ALL SELECT goto FROM alias WHERE address='%u@%d' AND active='1'"
+mysql_files=$(db_files mysql)
+pgsql_files=$(db_files pgsql)
+my="hosts = db.test:5432 ; user = u ; password = p@ss:w/rd%1 x ; dbname = mail"
+pg="$my"
+for n in domains aliases mailbox sender-login; do
+  case $n in domains) q=$q_domains ;; aliases) q=$q_aliases ;; mailbox) q=$q_mailbox ;; sender-login) q=$q_sender ;; esac
+  want "db file mysql-$n.cf" "$(printf '%s\n' "$mysql_files" | grep "^mysql-$n.cf|")" "mysql-$n.cf|$my ; query = $q ; tls_verify_cert = no"
+  want "db file pgsql-$n.cf" "$(printf '%s\n' "$pgsql_files" | grep "^pgsql-$n.cf|")" "pgsql-$n.cf|$pg ; query = $q"
+done
+want "db files: four for mysql, no other" "$(printf '%s\n' "$mysql_files" | cut -d'|' -f1 | tr '\n' ' ')" "mysql-aliases.cf mysql-domains.cf mysql-mailbox.cf mysql-sender-login.cf "
+want "db files: four for pgsql, no other" "$(printf '%s\n' "$pgsql_files" | cut -d'|' -f1 | tr '\n' ' ')" "pgsql-aliases.cf pgsql-domains.cf pgsql-mailbox.cf pgsql-sender-login.cf "
+want "db: every query has active='1' and none active=1" \
+  "$(grep -hv '^ *#' docker/postfix/scripts/common.sh docker/postfix/scripts/configure-mta.sh | grep -oE "active ?= ?'?1'?" | sort | uniq -c | tr -s ' ' | tr '\n' ' ')" " 10 active='1' "
+
+# db_maps <relay script> <driver>: the lookup tables that relay names.
+db_maps() {
+  ( postconf() { case "$2" in virtual_*|smtpd_sender_login_maps*) printf '%s|' "$2" ;; esac; }
+    DB_DRIVER="$2"; eval "$(sed -n '/^_db_map()/p' docker/postfix/scripts/common.sh)"
+    grep -E '^ *postconf -e "(virtual_(mailbox_domains|alias_maps|mailbox_maps)|smtpd_sender_login_maps) = \$\(_db_map' "docker/postfix/scripts/$1" \
+      | sed 's/^ *//' > "$tmp/maps.sh"
+    . "$tmp/maps.sh" )
+}
+want "db maps: relay-mx on pgsql" "$(db_maps configure-mx.sh pgsql)" \
+  "virtual_mailbox_domains = pgsql:/etc/postfix/pgsql-domains.cf|virtual_alias_maps = pgsql:/etc/postfix/pgsql-aliases.cf|virtual_mailbox_maps = pgsql:/etc/postfix/pgsql-mailbox.cf|"
+want "db maps: relay-mta on pgsql" "$(db_maps configure-mta.sh pgsql)" \
+  "virtual_mailbox_domains = pgsql:/etc/postfix/pgsql-domains.cf|virtual_alias_maps = pgsql:/etc/postfix/pgsql-aliases.cf|smtpd_sender_login_maps = pgsql:/etc/postfix/pgsql-sender-login.cf|"
+want "db maps: relay-fwd on pgsql" "$(db_maps configure-fwd.sh pgsql)" "virtual_mailbox_domains = pgsql:/etc/postfix/pgsql-domains.cf|"
+want "db maps: relay-mx on mysql, the names of before" "$(db_maps configure-mx.sh mysql)" \
+  "virtual_mailbox_domains = mysql:/etc/postfix/mysql-domains.cf|virtual_alias_maps = mysql:/etc/postfix/mysql-aliases.cf|virtual_mailbox_maps = mysql:/etc/postfix/mysql-mailbox.cf|"
+want "db maps: no mysql: left in the scripts" "$(grep -c 'mysql:/etc' docker/postfix/scripts/*.sh | awk -F: '{s+=$2} END {print s}')" 0
+want "db: the image has both drivers" "$(grep -cE '^ +postfix-(mysql|pgsql) ' docker/postfix/Dockerfile)" 2
 
 [ "$fails" -eq 0 ] || { echo "$fails render check(s) failed"; exit 1; }

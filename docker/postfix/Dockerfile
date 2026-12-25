@@ -5,6 +5,7 @@ RUN apk upgrade --no-cache \
     && apk add --no-cache \
     postfix \
     postfix-mysql \
+    postfix-pgsql \
     postfix-pcre \
     ca-certificates \
     cyrus-sasl \
